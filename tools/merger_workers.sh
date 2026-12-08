@@ -13,8 +13,7 @@ review_worker_target() {
   fi
 }
 
-# Some App responses alternate between reset windows. Only pair readings from
-# the same token generation and both reset clocks, at most one minute apart.
+# Some App responses alternate between reset windows. Only pair readings from the same token generation and both reset clocks, at most one minute apart.
 # A window's cap is independent; the lowest recent cap governs admissions.
 declare -A WINDOW_TIME=() WINDOW_REM=() WINDOW_BURN=() WINDOW_CAP=()
 restore_budget_window() {
@@ -68,9 +67,8 @@ can_admit_review_slot() {
   [[ "$grant" =~ ^[1-9][0-9]{9}$ ]] && (( now < grant && now < TRIAL_END && now < ORDER_END ))
 }
 
-# An idle slot can keep its own directory entry for the source's immutable
-# Git pack data. Repacking or removing either repo cannot remove the other's
-# link. All indexes, refs, config, working files and new objects stay private.
+# An idle slot can keep its own directory entry for the source's immutable Git pack data. Repacking or removing either repo cannot remove the other's link.
+# All indexes, refs, config, working files and new objects stay private.
 seed_review_packs() {
   local slot=$1 source=$2 dest=$3 mode limit expiry rest pack name
   local control="$source/.github/merger-pack-slots"
@@ -88,9 +86,8 @@ seed_review_packs() {
   done
 }
 
-# Each slot reads historical proofs from Git and writes out the submitted blob
-# before lint or credit. A sparse checkout keeps the index and all Git objects
-# while omitting those unrelated proof files from the private working tree.
+# Each slot reads historical proofs from Git and writes out the submitted blob before lint or credit.
+# A sparse checkout keeps the index and all Git objects while omitting unrelated proof files from the private working tree.
 copy_review_checkout() {
   local slot=$1 source="$ROOT/base" dest="$ROOT/base_$1"
   local policy="$source/.github/merger-sparse-slots" mode="" limit="" expiry="" rest=""
@@ -111,10 +108,8 @@ copy_review_checkout() {
   rsync -a --delete "$source/" "$dest/"
 }
 
-# These three programs run on batch-check runners. A maintainer can pin the
-# complete tools tree whose review dependencies they inspected. Any other
-# change, even a new tool, keeps the ordinary full-tree refresh. Each slot
-# still uses its own creation time for the 15-minute refresh.
+# These three programs run on batch-check runners. A maintainer can pin the complete tools tree whose review dependencies they inspected. Any other change, even a new tool, keeps the ordinary full-tree refresh.
+# Each slot still uses its own creation time for the 15-minute refresh.
 use_reviewed_checkout_revision() {
   local base="$ROOT/base" control="$ROOT/base/.github/merger-checkout-revision"
   local mode pinned expiry extra

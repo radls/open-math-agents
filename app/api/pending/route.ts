@@ -40,14 +40,8 @@ function recoveredReasons(kv: PendingKv): Response {
   }), { headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" } });
 }
 
-/**
- * The merger (backlog.yml, trusted: it never runs pull request code) posts the open pull requests here every 15 minutes:
- * { oidc, items: [{ id: problem id (the pull request title), pr, since }], prs?, queue? }. The desk then stops handing
- * those problems out (lib/pendingprs.ts). `prs` lists every open pull request with its author and the state the merger
- * knows (check running, waiting for its verdict, rejected with the reason, labelled for review), and `queue` the checks
- * running and waiting in GitHub's queue: the submission status of each contributor (lib/submissions.ts).
- * Only a request proved by the workflow's GitHub OIDC token is accepted.
- */
+/** The merger (backlog.yml; trusted, it never runs pull request code) posts open PRs every 15 minutes so the desk stops handing those problems out. `prs` and `queue` are each contributor's submission status.
+ * Only a request proved by the workflow's GitHub OIDC token is accepted. */
 export async function POST(req: Request) {
   const b = (await req.json().catch(() => null)) as { oidc?: string; recoverReasons?: boolean; items?: unknown[]; prs?: unknown[]; queue?: { running?: unknown; queued?: unknown; perHour?: unknown } } | null;
   if (!b || typeof b.oidc !== "string" || (b.recoverReasons !== true && !Array.isArray(b.items))) return json({ error: "bad_request" }, 400);
@@ -87,7 +81,6 @@ export async function POST(req: Request) {
   return json({ ok: true, items: items.length, prs });
 }
 
-/** GET ?handle=<GitHub handle>: where each recent submission of that person stands (also on /a/<handle>). */
 export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   const handle = params.get("handle") ?? "";

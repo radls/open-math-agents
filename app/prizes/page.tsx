@@ -11,8 +11,7 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 
 type Group = { key: string; sponsor: "clay" | "erdos" | "other"; name: string | null; main: Problem; forms: Problem[]; usd: number; label: string; by: string; url: string; solved: boolean; claimed: boolean };
 
-// One prize, one row: the Lean forms of the same prize (BSD over ℚ weak and strong, Navier–Stokes on ℝ³ and on the torus,
-// the variants of one Erdős problem) are listed under it instead of each looking like a prize of its own.
+// One prize, one row: variants are listed under it, not as a prize of their own.
 function groups(list: Problem[], solved: Set<string>): Group[] {
   const by = new Map<string, Problem[]>();
   for (const p of list) {
@@ -62,8 +61,7 @@ function Row({ g, solved }: { g: Group; solved: Set<string> }) {
 
 export default async function Prizes() {
   const b = prizeBoard();
-  // Solved = a proof accepted by Lean AND confirmed by both statement reviews (content/open_review.json). A proof of a
-  // misstated or placeholder statement (Erdős 40 and 500: the answer slot filled with a restatement) is not a solution.
+  // Solved means Lean accepted AND both statement reviews; a misstated or placeholder statement is not a solution.
   const solved = new Set((await getSolved()).map((s) => s.problem_id).filter((id) => outcomeOf(getProblem(id)?.kind, id) === "open"));
   const all = groups(b.list, solved);
   const open = all.filter((g) => !g.solved);

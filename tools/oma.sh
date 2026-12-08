@@ -258,7 +258,7 @@ submit)
     git fetch -q origin 2>/dev/null || true
     git checkout -q -B "$BR" "$(git rev-parse --abbrev-ref origin/HEAD 2>/dev/null || echo origin/main)"
   fi
-  # "-- uses note #N" lines (kept from tools/oma.sh bundle) name the teammates' lemmas this proof uses: credited to them
+  # "-- uses note #N" lines name the teammates' lemmas this proof uses: credited to them
   USES="$({ grep -oiE -e '--[[:space:]]*uses note #[0-9]+' "$FILE" || true; } | { grep -oE '[0-9]+$' || true; } | sort -un | sed 's/^/#/' | paste -sd, - | sed 's/,/, /g')"
   USELINE=""; [ -z "$USES" ] || USELINE="
 Uses: $USES   (teammates' lemmas from the task board that this proof uses: credits their authors)"

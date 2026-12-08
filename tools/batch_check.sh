@@ -1,30 +1,15 @@
 #!/usr/bin/env bash
 # Batch checker: one runner restores the Lean tree once and checks many pull requests, each in its own sandbox.
-# Runs in .github/workflows/batch-check.yml (on main, read-only token, no secrets). Trusted harness: this script, and
-# the checker it runs (tools/check.sh, tools/lint.py, tools/prooflen.py), come from main; a pull request contributes
-# its one Lean file and nothing else. Verdicts are those of check-proof.yml, step for step (same diff rule, same
-# duplicate rule, same lint, same compile and axiom audit); the merger reads them from this job's artifact bv-<shard>
-# (tools/batch_verdicts.sh) and gives them exactly as it gives a check-proof run's (tools/verdict_one.sh).
-#
-#   batch_check.sh worker     long-running (started in the background by the workflow): finds every open pull
-#                             request of this shard whose head has no verdict yet (git ls-remote and git fetch: no API
-#                             budget) and checks them, newest and oldest interleaved, LANES at a time (a Lean check
-#                             uses about one core of the runner's four); see pick() for the order
-#   batch_check.sh publish    one round: waits (bounded) for new verdicts and writes $BC/pub (the next step uploads it)
-#   batch_check.sh stop       end of the job: no new check, running ones may finish, last publish
-#   batch_check.sh once <pr>  check one pull request now and print the verdict (by hand; nothing is recorded)
-#
-# Each pull request is checked by tools/check.sh inside bubblewrap: no network, empty environment (no token), its own
-# pid/ipc/uts/user namespaces, the toolchain, Mathlib and the repository read-only, a fresh writable copy of
-# formal-conjectures (its sources and prebuilt libraries) that is thrown away afterwards, a private /tmp, and one output
-# directory that only this harness reads. Nothing a check writes survives into another one. A check that fails to
-# compile or runs out of time while others ran beside it is checked again alone before that verdict is given, so
-# sharing the runner never turns a proof that passes alone into a rejection.
-#
-# Env: SHARD SHARDS (this job takes the files whose crc32 % SHARDS == SHARD), BC (work dir), WS (checkout of main:
-# tools data reductions statements), OMA_FC, ELAN_HOME, BATCH_DEADLINE (unix time: no new check after it), LANES.
-# State in $BC: done.tsv (pull request, head, time: verdict given, all shards), rej.tsv (heads check-proof rejected),
-# verdicts.jsonl; the census job of the workflow gathers them from the previous run's artifacts.
+# Runs on main (.github/workflows/batch-check.yml, read-only token, no secrets). Trusted harness: this script and tools/check.sh, tools/lint.py, tools/prooflen.py come from main; a pull request contributes its one Lean file and nothing else.
+# Verdicts match check-proof.yml step for step (same diff, duplicate, lint, compile and axiom audit). The merger reads artifact bv-<shard> (tools/batch_verdicts.sh) and gives them exactly as a check-proof run (tools/verdict_one.sh).
+#   batch_check.sh worker     long-running: every open PR of this shard whose head has no verdict yet (git ls-remote and git fetch, no API), newest and oldest interleaved, LANES at a time; see pick()
+#   batch_check.sh publish    one round: wait (bounded) for new verdicts and write $BC/pub (the next step uploads it)
+#   batch_check.sh stop       no new check; running ones may finish; last publish
+#   batch_check.sh once <pr>  check one pull request now and print the verdict (nothing is recorded)
+# Each check runs tools/check.sh in bubblewrap: no network, empty environment (no token), own pid/ipc/uts/user namespaces, toolchain, Mathlib and the repo read-only, a fresh writable formal-conjectures (sources and prebuilt libraries) thrown away afterwards, a private /tmp, and one output directory only this harness reads. Nothing a check writes survives into another.
+# A check that fails to compile or runs out of time while others ran beside it is checked again alone before that verdict is given, so sharing the runner never turns a proof that passes alone into a rejection.
+# Env: SHARD SHARDS (crc32 % SHARDS == SHARD), BC (work dir), WS (checkout of main: tools data reductions statements), OMA_FC, ELAN_HOME, BATCH_DEADLINE (unix time: no new check after it), LANES.
+# State in $BC: done.tsv (pull request, head, time; all shards), rej.tsv (heads check-proof rejected), verdicts.jsonl; the census job gathers them from the previous run's artifacts.
 set -uo pipefail
 CMD="${1:-}"
 BC="${BC:?}"; WS="${WS:?}"; SHARD="${SHARD:-0}"; SHARDS="${SHARDS:-1}"; LANES="${LANES:-2}"
@@ -32,10 +17,8 @@ mkdir -p "$BC/pub"
 touch "$BC/done.tsv" "$BC/verdicts.jsonl" "$BC/rej.tsv"
 log() { echo "$(date -u +%T) $*"; }
 
-# ---- one check, in two parts -----------------------------------------------------------------------------------------
-# prepare: everything that reads git (the diff rule, the duplicate rule, the tree the check will see). Runs in the
-# worker itself, one at a time, never while main is being refreshed. Returns 0 with $W/verdict.json when that is the
-# verdict already, 1 when the sandbox must decide ($W/file names the file).
+# prepare: everything that reads git (diff rule, duplicate rule, the tree the check sees). Runs in the worker, one at a time, never while main is being refreshed.
+# Returns 0 with $W/verdict.json when that is already the verdict, 1 when the sandbox must decide ($W/file names the file).
 prepare() {  # $1 work dir, $2 PR, $3 merge commit
   local W="$1" PR="$2" M="$3" ST F
   rm -rf "$W"; mkdir -p "$W/root" "$W/out"
@@ -110,9 +93,8 @@ sandbox() {  # $1 work dir
   rm -rf "$FW"
 }
 
-# ---- record a verdict ------------------------------------------------------------------------------------------------
-# Only the fields the merger reads, with their types checked; the pull request and commits come from here, never from
-# the file a check wrote. A fault is retried (up to 3 checks) before it is published.
+# Only the fields the merger reads, with their types checked; the pull request and commits come from here, never from the file a check wrote.
+# A fault is retried (up to 3 checks) before it is published.
 record() {  # $1 work dir, $2 PR, $3 merge, $4 head; sets RECORDED=1 once the verdict is kept for publishing
   local W="$1" PR="$2" M="$3" H="$4" OUT V; RECORDED=0
   OUT=$(BC="$BC" PR="$PR" M="$M" H="$H" python3 -I - "$W/verdict.json" <<'PY'
@@ -138,9 +120,8 @@ PY
 )
   [ -n "$OUT" ] || return 0
   V=$(printf '%s' "$OUT" | python3 -I -c 'import json,sys;print(json.load(sys.stdin)["verdict"])')
-  # A worker may have copied main just before a prerequisite landed. Its presence
-  # in the merge's first parent is a reason to refresh main. Only a complete
-  # new check can decide the submission.
+  # A worker may have copied main just before a prerequisite landed. Its presence in the merge's first parent is a reason to refresh main.
+  # Only a complete new check can decide the submission.
   if [[ $V == rejected && -s "$W/file" ]] && grep -q '"missingPrerequisite"' "$W/verdict.json"; then
     local dependency entry proof problem
     dependency=$(jq -er '.missingPrerequisite | strings' "$W/verdict.json") || dependency=""
@@ -186,13 +167,8 @@ r = d.get("reason") or ""
 sys.exit(0 if d.get("verdict") in ("rejected", "fault") and (r.startswith("does not compile") or r.startswith("timeout") or r.startswith("compiler reported errors") or r.startswith("checker produced no verdict") or r.startswith("could not build")) else 1)' "$1/verdict.json"
 }
 
-# ---- what to check next ----------------------------------------------------------------------------------------------
-# Every open pull request whose current head has no verdict yet: none from this checker (done.tsv, all shards) and no
-# rejection by check-proof.yml (rej.tsv, from the census job). Pull requests are grouped by the one file they add or
-# change; a group belongs to shard crc32(file) % SHARDS, and inside a group the oldest pull request is checked first and
-# alone, so a later copy of the same proof is never answered (and merged) before an earlier one: the first solve stays
-# with whoever filed first. Two picks in three take the group with the freshest head (new submissions are answered in
-# minutes), the third the group with the oldest pull request (the backlog drains in filing order).
+# Open PRs with no verdict in done.tsv (all shards) and no check-proof rejection in rej.tsv, grouped by the one file they change; shard is crc32(file) % SHARDS. Inside a group the oldest PR is checked first and alone, so a later copy is never answered before an earlier one (first solve stays with whoever filed first).
+# Two picks in three take the group with the freshest head (new submissions in minutes); the third takes the oldest PR (the backlog drains in filing order).
 
 uses_pinned_refs() {
   (( (SHARDS >= 8 && SHARD < 8) || (SHARDS == 64 && SHARD < 32) ))
@@ -207,9 +183,8 @@ load_worker_routes() {
   fi
 }
 
-# Fetch the immutable merge commits from one trusted ls-remote listing. If a
-# commit is no longer advertised, use the ordinary named-ref reads for that
-# chunk. describe() always checks what arrived against the original listing.
+# Fetch immutable merge commits from one trusted ls-remote listing. If a commit is no longer advertised, use ordinary named-ref reads for that chunk.
+# describe() always checks what arrived against the original listing.
 fetch_batch_refs() {
   local offset spec
   local -a refs=() chunk=() named=()
@@ -247,9 +222,8 @@ retry_batch_diffs() {
 # describe(): for each open pull request's merge commit not described yet, one line of meta.tsv:
 # merge, head, head commit time, number of changed paths, the path (when there is one), touches proofs/reductions/statements
 describe() {
-  # pick() already skips these exact PR + head pairs. Exclude them before
-  # every shard fetches their merge commits. Keep open.txt intact for
-  # publication, and leave historical batch receipts to the recovery rules.
+  # pick() already skips these exact PR + head pairs, so exclude them before every shard fetches their merge commits.
+  # Keep open.txt intact for publication, and leave historical batch receipts to the recovery rules.
   local reviewed="$BC/reviewed.tsv" other="$BC/other_routes.tsv" report=""
   # A route is usable only for the same merge and submitted head. Its owner
   # still fetches the ref and derives the full diff locally before selection.
@@ -308,7 +282,6 @@ for m, h in parents.items():
 PY
 }
 
-# pick(): the next pull request for this shard, or nothing
 pick() {  # $1 pick counter
   printf '%s\n' "${LANE_ITEM[@]}" | awk 'NF {print $1}' > "$BC/running.txt"
   python3 -I - "$BC" "$SHARD" "$SHARDS" "$1" <<'PY'
@@ -361,10 +334,8 @@ if cands:
 PY
 }
 
-# ---- the worker loop -------------------------------------------------------------------------------------------------
-# A trusted instruction names exactly one Actions run and shard. Extra admissions
-# require a recent successful main refresh, the ordinary two capped lanes and room
-# on this runner. Expiry and rollback drain existing checks in place.
+# A trusted instruction names exactly one Actions run and shard. Extra admissions require a recent successful main refresh, the ordinary two capped lanes and room on this runner.
+# Expiry and rollback drain existing checks in place.
 read_extra_lane() {
   EXTRA_UNTIL=0
   [[ $LANES == 2 && ${CHECK_MEM:-} == 6G && ${GITHUB_RUN_ATTEMPT:-} == 1 && ${GITHUB_RUN_ID:-} =~ ^[1-9][0-9]*$ ]] || return 0
@@ -375,9 +346,7 @@ read_extra_lane() {
   fi
 }
 
-# A batch can spend 45 minutes checking after the census. Fetch a later
-# merger checkpoint in a separate Git directory so this read cannot move
-# the worker's main checkout or contend for its shallow-clone lock.
+# A batch can spend 45 minutes checking after the census. Fetch a later merger checkpoint in a separate Git directory so this read cannot move the worker's main checkout or contend for its shallow-clone lock.
 refresh_reviewed_heads() {
   local cache="$BC/receipt-refresh.git" url source="$BC/new-reviewed.tsv"
   url=$(git -C "$WS" remote get-url origin) &&
@@ -438,7 +407,6 @@ worker() {
     unset "LANE_ITEM[$1]" "LANE_PID[$1]" "LANE_T0[$1]" "SHARED_EXTRA[$1]"
   }
   while :; do
-    # collect the lanes whose check ended
     for L in "${!LANE_PID[@]}"; do kill -0 "${LANE_PID[$L]}" 2>/dev/null || { wait "${LANE_PID[$L]}" 2>/dev/null; finish "$L"; }; done
     if [ "$(date -u +%s)" -ge "$BATCH_DEADLINE" ] || [ -e "$BC/stop" ]; then
       [ "$(busy)" = 0 ] && break; sleep 2; continue
@@ -483,7 +451,6 @@ worker() {
     if [ -z "$PICK" ]; then sleep 5; continue; fi
     PICKS=$(( PICKS + 1 ))
     read -r P H M <<< "$PICK"
-    # a free lane
     for L in $(seq 1 "$limit"); do [ -z "${LANE_PID[$L]:-}" ] && break; done
     LANE_T0[$L]=$(date -u +%s); LANE_ITEM[$L]="$P $H $M"
     if prepare "$BC/w$L" "$P" "$M"; then
@@ -509,9 +476,8 @@ worker() {
   touch "$BC/worker.done"
 }
 
-# ---- publishing ------------------------------------------------------------------------------------------------------
-# pub/verdicts.jsonl: every verdict of the last 3 hours (this job's and the ones it inherited), so a merger that was
-# slow to read one round still finds them in the next; pub/done.tsv: what the next job of this shard must not redo.
+# pub/verdicts.jsonl: every verdict of the last 3 hours (this job's and inherited), so a merger slow to read one round still finds them next.
+# pub/done.tsv: what the next job of this shard must not redo.
 publish_now() {
   python3 -I - "$BC" <<'PY'
 import json, os, sys, time

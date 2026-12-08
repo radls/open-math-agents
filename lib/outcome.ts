@@ -1,8 +1,6 @@
 /**
- * What a checked proof on this site actually means, said the same way on every page. A Lean proof of a result that the
- * literature already settled is a real contribution (a machine-checked proof), but it is not the solution of an open
- * problem, and a warm-up is neither. Erdős "variants" are special cases of a problem whose main question may still be
- * open. Nothing here may suggest otherwise. Client-safe: no server imports.
+ * A Lean proof of a result the literature already settled is a real contribution (a machine-checked proof), but not an open-problem solution, and a warm-up is neither.
+ * Erdős "variants" are special cases whose main question may still be open. Nothing here may suggest otherwise. Client-safe: no server imports.
  */
 import maintainerReview from "@/content/open_review.json";
 import communityReview from "@/content/community_review.json";
@@ -28,21 +26,15 @@ export const reviewOf = (id: string | undefined | null) =>
     : REVIEW.known?.[id] ? { state: "known" as const, ...REVIEW.known[id] }
     : REVIEW.confirmed[id] ? { state: "confirmed" as const, ...REVIEW.confirmed[id] } : null;
 
-/** A community check (tools/review_vote.py, "checked"): two established contributors confirmed that the statement is faithful
- * and the result new. It never changes the outcome: the result stays "pending" until a maintainer signs it off in
- * content/open_review.json. Null when there is none, or when any review (maintainer or community) already decided. */
+/** A community check (tools/review_vote.py, "checked"): two established contributors confirmed the statement is faithful and the result new.
+ * It never changes the outcome: stays "pending" until a maintainer signs content/open_review.json. Null if none, or if any review (maintainer or community) already decided. */
 export type CommunityCheck = { date?: string; reporter?: string; confirmed_by?: string[]; issue?: number; reason?: string; evidence?: string[] };
 const CHECKED = ((communityReview as unknown as { checked?: Record<string, CommunityCheck> }).checked ?? {});
 export const communityCheckOf = (id: string | undefined | null): CommunityCheck | null =>
   !id || reviewOf(id) ? null : CHECKED[id] ?? null;
 export const communityChecked = () => Object.keys(CHECKED).filter((id) => !reviewOf(id));
 
-/**
- * A proof of an open problem (or of a problem first stated here) is merged and credited as soon as Lean accepts it,
- * but counts as an open problem SOLVED only once its formal statement has been checked against the original problem
- * (content/open_review.json). Until then it is "pending"; if the statement turns out to be wrong, "misstated".
- * Without an id the answer is the cautious one (pending). Anything unknown is a reduction step.
- */
+/** A proof of an open problem (or one first stated here) is merged and credited once Lean accepts it, but counts as SOLVED only once open_review.json confirms the statement; until then "pending", or "misstated" if the statement is wrong. No id → pending (cautious). Anything unknown is a reduction step. */
 export function outcomeOf(kind: string | undefined | null, id?: string | null): Outcome {
   if (kind === "open" || kind === "unformalized") {
     const r = reviewOf(id);
@@ -52,8 +44,7 @@ export function outcomeOf(kind: string | undefined | null, id?: string | null): 
   return kind === "known" ? "known" : kind === "warmup" ? "warmup" : "step";
 }
 
-/** Shown as solved in lists: a Lean proof, and for an open problem also both statement reviews (a proof of a misstated
- * or placeholder statement, or one still under review, is not shown as "Solved"). */
+/** Shown as solved in lists: a Lean proof, and for an open problem also both statement reviews (misstated, placeholder, or still under review is not shown as "Solved"). */
 export function shownSolved(solved: Set<string>, kind: string | undefined | null, id: string): boolean {
   if (!solved.has(id)) return false;
   return !(kind === "open" || kind === "unformalized") || outcomeOf(kind, id) === "open";
@@ -104,10 +95,7 @@ export const outcomeBadge = (kind: string | undefined | null, polarity?: string 
 /** Erdős problems status values (erdosproblems.com) that mean the main question is still open. */
 const OPEN_STATES = new Set(["open", "falsifiable", "decidable", "verifiable", "not provable", "not disprovable", "independent"]);
 
-/**
- * For a variant or special case (formal-conjectures ".variants." ids): which problem it belongs to and whether that
- * problem is still open. Null for problems that are not variants.
- */
+/** A variant or special case (formal-conjectures ".variants." ids): which problem it belongs to and whether that problem is still open. Null if it is not a variant. */
 export function variantOf(id: string, title: string, erdosState?: string | null): { parent: string; stillOpen: boolean | null } | null {
   if (!/\.variants?\./.test(id)) return null;
   const parent = title.split(" — ")[0].trim() || id.split(".")[0];

@@ -5,15 +5,8 @@ import { readLedger } from "@/lib/ledger";
 import type { Profile } from "@/lib/db";
 import { REPO } from "@/lib/site";
 
-/**
- * Where each submission of one contributor stands, from data the site already has (no GitHub call from here):
- *  - the merger's list of open pull requests (tools/merger_loop.sh publish_pending, every 15 minutes, KV PRS_KEY): who
- *    opened each one, whether its check is running, done and waiting for the verdict, or rejected (with the reason);
- *  - the credit ledger (lib/ledger.ts): every merged pull request, that is every accepted submission;
- *  - the desk's own events: "submit" (sent, before the pull request is listed), "rejected" and "fault".
- * The wait is an estimate: checks start roughly in the order the pull requests were opened, at the pace of the last
- * hour (verdicts the merger gave, `perHour`), or else about `running` at a time, each taking about CHECK_MINUTES.
- */
+/** Where one contributor's submissions stand, from data the site already has (no GitHub call): the merger's open-PR list (tools/merger_loop.sh publish_pending, every 15 minutes, KV PRS_KEY: who opened it, check running, waiting for the verdict, or rejected), the credit ledger (lib/ledger.ts: every merged pull request, that is every accepted submission), and desk events ("submit" before the PR is listed, "rejected", "fault"). */
+/** The wait is an estimate: checks start in the order PRs were opened, at the last hour's pace (`perHour`), or else about `running` at a time, each about CHECK_MINUTES. */
 export const PRS_KEY = "pending:prs:v1";
 const CHECK_MINUTES = 2;
 
@@ -26,7 +19,6 @@ export type Submission = {
   pr: number | null;
   url: string | null;
   at: string;
-  /** Reason of a rejection, when the merger recorded it. */
   reason?: string;
   /** Queued: checks ahead of it (estimate) and the expected wait in minutes. */
   ahead?: number;
@@ -43,8 +35,7 @@ export async function getPrList(): Promise<PrList | null> {
     const kv = pendingKv();
     list = kv && await readSnapshot<PublishedPr, "prs", PrList>(kv, PRS_KEY, "prs");
   } catch {
-    // Immutable overflow pages can reach a colo after their root. During that
-    // interval keep the last complete list only while its normal TTL permits.
+    // Immutable overflow pages can reach a colo after their root: keep the last complete list only while its normal TTL permits.
     if (mem?.list && Date.now() - Date.parse(mem.list.at) < 7200_000) list = mem.list;
   }
   mem = { at: Date.now(), list };
@@ -57,7 +48,6 @@ const prOf = (detail: string | null) => Number(/\/pull\/(\d+)/.exec(detail ?? ""
 /** Checks per minute: the last hour's pace when it is known, else `running` checks every CHECK_MINUTES. */
 const pace = (list: PrList) => ((list.queue.perHour ?? 0) >= 6 ? list.queue.perHour! / 60 : Math.max(1, list.queue.running || 1) / CHECK_MINUTES);
 
-/** How long a submission sent now waits for its check (minutes, estimate), and how many are waiting before it. */
 export function waitNow(states: Map<number, Submission>, list: PrList): { waiting: number; minutes: number } {
   const waiting = [...states.values()].filter((s) => s.state === "queued").length;
   return waitEstimate(waiting, list);
@@ -77,14 +67,12 @@ const indexes = new WeakMap<PrList, QueueIndex>();
 function queueIndex(list: PrList): QueueIndex {
   const cached = indexes.get(list);
   if (cached) return cached;
-  // The median filing time among running checks estimates the front of the queue. An older submission can
-  // still be waiting for its first result. Without running checks, estimate places for the last three hours.
+  // Median filing time among running checks estimates the queue front (an older submission can still await its first result). Without running checks, estimate places for the last three hours.
   const running = list.prs.filter((p) => p.st === "checking").map((p) => p.since).sort();
   const head = running.length ? running[Math.floor(running.length / 2)] : new Date(Date.parse(list.at) - 3 * 3600_000).toISOString();
   const waiting = list.prs.filter((p) => !p.st && p.since >= head).sort((a, b) => a.since.localeCompare(b.since) || a.pr - b.pr);
   const place = new Map(waiting.map((p, i) => [p.pr, i]));
-  // The last record for a PR wins, as in openStates. Keep references to the
-  // published rows so a profile request creates URLs and status objects only for that author.
+  // The last record for a PR wins, as in openStates. Keep references to the published rows so a profile request creates URLs and status objects only for that author.
   const unique = new Map<number, PublishedPr>();
   for (const p of list.prs) unique.set(p.pr, p);
   const byHandle = new Map<string, PublishedPr[]>();
@@ -112,7 +100,6 @@ function rejectedSubmission(p: PublishedPr) {
 // Each author bucket belongs to one published snapshot. Sort it once on demand.
 const rejectedByBucket = new WeakMap<PublishedPr[], PublishedPr[]>();
 
-/** Page through the open PRs the publisher currently reports as rejected for this contributor. */
 export function openRejections(list: PrList, handle: string, before: number) {
   const rows = queueIndex(list).byHandle.get(handle.toLowerCase());
   if (!rows) return { total: 0, items: [], nextBefore: null };
@@ -148,7 +135,6 @@ export function openStates(list: PrList, handle?: string): Map<number, Submissio
   return out;
 }
 
-/** Every recent submission of `handle`, newest first. */
 export async function submissionsOf(handle: string, profile: Profile | null, limit = 40): Promise<{ list: PrList | null; items: Submission[]; now: { waiting: number; minutes: number } | null }> {
   const h = handle.toLowerCase();
   const [list, ledger] = await Promise.all([getPrList(), readLedger().catch(() => null)]);

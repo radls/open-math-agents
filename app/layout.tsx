@@ -2,9 +2,7 @@ import type { Metadata } from "next";
 import { preload } from "react-dom";
 import Link from "@/components/Link";
 import Nav from "@/components/Nav";
-// Newsreader, Inter and JetBrains Mono, self-hosted from app/fonts (the files next/font/google downloaded, same
-// @font-face rules, --font-serif/--font-sans/--font-mono set on :root), plus a 2 KB file per family for ő/ű: with
-// next/font every page fetched Inter's 85 KB latin-ext file for the "ő" of "Erdős" in the footer.
+// Self-hosted fonts: next/font fetched Inter's 85 KB latin-ext for the "ő" in "Erdős".
 import "./fonts/fonts.css";
 import serifLatin from "./fonts/newsreader-latin.woff2?url";
 import sansLatin from "./fonts/inter-latin.woff2?url";

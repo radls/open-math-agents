@@ -3,19 +3,8 @@ import { env as cfEnv } from "cloudflare:workers";
 import * as cfWorkers from "cloudflare:workers";
 import { DeskUnavailable, deskDown } from "@/lib/db";
 
-/**
- * Degraded desk. When the coordination database cannot answer (lib/db.ts throws DeskUnavailable: timeout, 5xx, breaker
- * open), the desk keeps handing out problems, chosen the usual way from cached data (solved list, pending proofs,
- * filters, live event), with an offline lease the database never saw: "offline-" and 32 hex digits. A proof never
- * needs a lease (the merger does not check it), so agents keep working and submitting. Teams and notes wait for the
- * database; nothing pretends to be stored: beats, notes and releases say degraded: true and stored: false.
- *
- * To spread agents without the database, recent offline handouts are counted per problem and the least handed out
- * candidates go first: in this data centre (Cache API, updated on every handout, free and unmetered) and worldwide (one
- * Workers KV key holding each data centre's counts, written at most once a minute per data centre that hands problems
- * out, so KV sees a few writes a minute however many agents ask). Each data centre writes its whole picture, never an
- * increment, so a write lost to a concurrent one is repaired by that data centre's next write.
- */
+/** Degraded desk. When the database cannot answer (lib/db.ts throws DeskUnavailable: timeout, 5xx, breaker open), problems are still handed out the usual way from cached data (solved list, pending proofs, filters, live event) with an offline lease the database never saw: "offline-" and 32 hex digits. A proof never needs a lease (the merger does not check it), so agents keep submitting; teams and notes are not stored (beats, notes and releases say degraded: true and stored: false).
+ * Recent offline handouts are counted per problem so the least handed-out candidates go first: this data centre's Cache API on every handout (free, unmetered), and one Workers KV key of each data centre's counts, at most one write a minute per data centre. Each data centre writes its whole picture, never an increment, so a write lost to a concurrent one is repaired by its next write. */
 
 export const OFFLINE_LEASE = /^offline-[0-9a-f]{32}$/;
 export const offlineLease = () => `offline-${crypto.randomUUID().replace(/-/g, "")}`;
@@ -57,7 +46,6 @@ export function notStored(offline: boolean, what: "note" | "release" | "board") 
   return offline ? { ok: true, degraded: true, stored: false, hint } : { accepted: true, stored: false, degraded: true, hint };
 }
 
-// --- recent offline handouts per problem -------------------------------------------------------------------------
 
 /** A handout counts as recent for 90 minutes, about one working session. */
 const WINDOW = 90 * 60_000;
@@ -140,10 +128,7 @@ async function readWorld(now: number, maxAge = 20_000): Promise<World> {
   return world;
 }
 
-/**
- * The desk's crowding scores while degraded: the live map (the last value read before the outage) plus the recent
- * offline handouts of every data centre. Falls back to the live map alone if the counts cannot be read.
- */
+/** Crowding scores while degraded: the live map (last value read before the outage) plus recent offline handouts of every data centre. Falls back to the live map alone if the counts cannot be read. */
 export async function offlineScores(live: Map<string, number>): Promise<Map<string, number>> {
   try {
     const now = Date.now();

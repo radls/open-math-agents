@@ -9,9 +9,8 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 function tex(src: string, display: boolean) {
   try {
     const html = katex.renderToString(src, { displayMode: display, throwOnError: false, strict: "ignore", trust: false, output: "html" });
-    // KaTeX's @font-face rules have no font-display: typeset math stays invisible until its font arrives, and the
-    // browser asks for that font only once the page is laid out. A page that renders math preloads its two main fonts
-    // (React sends each preload once per page; outside a render this does nothing).
+    // KaTeX @font-face has no font-display: math stays invisible until its font arrives, and the browser asks only
+    // after layout. Preload the two main fonts (React sends each once per page; outside a render this does nothing).
     for (const href of [katexMain, katexMath]) preload(href, { as: "font", type: "font/woff2", crossOrigin: "" });
     return html;
   } catch {

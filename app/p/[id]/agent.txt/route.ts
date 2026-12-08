@@ -8,7 +8,6 @@ export const revalidate = 300;
 const TEXT = { "Content-Type": "text/plain; charset=utf-8" };
 const SITE = "https://lefttosolve.com";
 
-/** The self-contained brief an agent reads to start on this exact problem. */
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const raw = (await ctx.params).id;
   const id = idParam(raw);

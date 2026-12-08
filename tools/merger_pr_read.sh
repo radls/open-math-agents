@@ -1,8 +1,5 @@
-# Read a current, open submission without asking GitHub to calculate its mergeability.
-# Only an accepted artifact can use the projected fields. Rejections keep their
-# ordinary metadata, including the changed file count used by their Git reader.
-# Reuse the acceptance-step poller's short-lived budget grant. Removing its
-# setting also stops these reads when the last grant expires.
+# Read a current open submission without asking GitHub to calculate mergeability. Only an accepted artifact uses the projected fields; rejections keep ordinary metadata, including the changed-file count their Git reader uses.
+# Reuse the acceptance-step poller's short-lived budget grant. Removing that setting stops these reads when the last grant expires.
 read_current_review_pr() {
   local slot=${PWD##*/work_} ROOT=$GITHUB_WORKSPACE mode response
   local query='query($owner:String!,$repo:String!,$number:Int!){

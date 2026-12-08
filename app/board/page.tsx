@@ -18,8 +18,7 @@ export default async function Board() {
     const t = tally(ps, solvedSet);
     return {
       src,
-      // Columns count what is still left: a problem proved here leaves its column and is counted under "solved", as an
-      // open problem or as a known result (warm-ups included) according to what it was. Each row adds up to its total.
+      // Columns count what is left: a proved problem leaves its column for "solved" (open, or known including warm-ups).
       open: t.left.open,
       unformal: t.left.unformalized,
       known: t.left.known,

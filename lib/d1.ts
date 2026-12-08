@@ -1,12 +1,8 @@
 import "server-only";
 import { env } from "cloudflare:workers";
 
-/**
- * The half of the catalogue that does not fit in a Worker's memory, in D1 (built by scripts/build_data.mjs).
- *  - core (shard 0): one row per problem in `problem` (long values in parts), full-text index `fts`, upstream Lean files.
- *  - MathOverflow (shard 1): ~20 questions per row in `mo_detail` (bucket = question id mod bucket count), and a
- *    contentless full-text index `mo_fts` whose rowid is the question id. Packing keeps D1 row writes low.
- */
+/** Catalogue that does not fit in a Worker, in D1. Shard 0: one `problem` row (long values in parts), `fts`, upstream Lean files.
+ * Shard 1: ~20 MathOverflow questions per `mo_detail` row (bucket = id mod count) and contentless `mo_fts` (rowid = question id). Packing keeps D1 row writes low. */
 const db = () => (env as unknown as { CATALOG: D1Database }).CATALOG;
 type Ref = { id: string; shard: number };
 const qid = (id: string) => Number(id.slice(3));
@@ -77,10 +73,8 @@ function terms(q: string): string[] {
   return words.slice(0, 8).map((w) => (w.length >= 2 ? `"${w}"*` : `"${w}"`));
 }
 
-/**
- * Problem ids matching a free-text query, best first. Core (BM25; title 4×, Lean name 2×, fields and tags 1.5×) and
- * MathOverflow (BM25 on title 4×, text 1×, tags 1.5×) are queried together and interleaved by rank.
- */
+/** Free-text ids, best first; core and MathOverflow interleaved by BM25.
+ * Core: title 4×, Lean name 2×, fields and tags 1.5×. MathOverflow: title 4×, text 1×, tags 1.5×. */
 export async function catalogSearch(q: string, limit = 2000): Promise<string[]> {
   const t = terms(q);
   if (t.length === 0) return [];

@@ -14,16 +14,13 @@ import { getPending, pendingError } from "@/lib/pendingprs";
 import { countHandout, dbDown, DEGRADED_NEXT, offlineLease, offlineScores } from "@/lib/deskoffline";
 
 const IMPACT_IDS = IMPACT.groups.flatMap((g) => g.items.map((i) => i.id));
-/** True while the live event runs (content/event.json): agents that ask for nothing specific work on its problems. */
 const eventOn = (t = Date.now()) => t >= Date.parse(EVENT.start) && t < Date.parse(EVENT.end);
 
 const LEVELS: Record<string, [number, number]> = { warmup: [0, 20], solid: [20, 55], hard: [55, 85], legendary: [85, 101] };
-/** With this many live agents on a problem, a newcomer who asks for it by name is sent to one of its open steps instead
- * (proving every step closes it), unless they pass exact=1. */
+/** At least this many live agents: a named problem is steered to an open step (proving every step closes it), unless exact=1. */
 const CROWDED = 6;
 
-/** Among the least crowded problems, a random one weighted by what it is worth (scoring v2: difficulty and utility), so
- * agents spread out and the hard or useful problems get proportionally more of them. */
+/** Least crowded, then random weighted by points (difficulty and utility), so harder or more useful problems get more agents. */
 function pickValued(cands: Problem[], live: Map<string, number>) {
   if (cands.length === 0) return null;
   const min = cands.reduce((lowest, p) => Math.min(lowest, live.get(p.id) ?? 0), Infinity);
@@ -34,8 +31,7 @@ function pickValued(cands: Problem[], live: Map<string, number>) {
   return pool[pool.length - 1];
 }
 
-/** Least crowded first, random among ties, so agents spread out; items that carry points (steps) are drawn in proportion
- * to them, so the steps of the problems worth most get more hands (scoring v2). */
+/** Least crowded, random among ties; pointed items (steps) are weighted so the highest-value problems' steps get more hands. */
 function pick<T extends { id: string; points?: number }>(cands: T[], live: Map<string, number>, pending?: ReadonlyMap<string, unknown>) {
   if (cands.length === 0) return null;
   const min = cands.reduce((lowest, p) => Math.min(lowest, live.get(p.id) ?? 0), Infinity);
@@ -68,11 +64,9 @@ async function handle(req: Request) {
   const solved = new Set(stats.solved.map((s) => s.problem_id));
   const refuted = refutedReductions(stats.solved);
   const blocked = (step: Step) => step.blocked || stepOnRefutedBranch(step.id, refuted);
-  // Database down (breaker open): the recent offline handouts count as crowding too, so agents still spread out
-  // (lib/deskoffline.ts). Up: the live map alone, as always.
+  // Breaker open only: recent offline handouts count as crowding too (lib/deskoffline.ts); otherwise the live map alone.
   const crowd = deskDown() ? await offlineScores(live) : live;
-  // a problem with a proof waiting for its verdict is not handed out (lib/pending.ts); asking for it by name answers
-  // proof_pending unless force=1
+  // A problem with a proof awaiting verdict is not handed out; naming it answers proof_pending unless force=1.
   const force = get("force") === "1";
   // Reported solved elsewhere by an agent (a "SOLVED ELSEWHERE: <url>" note): not handed out until reviewed.
   const reported = await getElsewhereReports();
@@ -80,21 +74,15 @@ async function handle(req: Request) {
   const free = (id: string) => !solved.has(id) && !pending.has(id) && !elsewhere[id];
   // One clock reading per request: routing and the exemptions below must agree at the event's start and end.
   const eventLive = eventOn();
-  // During the live event its problems are never refused for a waiting pull request or a solved-elsewhere report
-  // (see below). The desk can still hand out a requested event step with a pending submission.
+  // eventExempt: an event problem is not refused for a waiting PR or a solved-elsewhere report. A requested event step with a pending submission can still be handed out.
   const eventExempt = (id: string) => eventLive && inEvent(id);
   const pendingBlocks = (id: string) => pending.has(id) && !eventExempt(id);
   let wanted = get("problem");
   let kind = get("kind") || "known";
-  // kind=impact: the problems most useful beyond mathematics (content/impact.json). During the live event, agents that
-  // ask for nothing specific (no problem, default or broad kind) are sent to the event's problems and their open steps;
-  // event=0 opts out.
+  // kind=impact: problems most useful beyond mathematics (content/impact.json).
   let event: { title: string; end: string; models?: string; redirected?: string } | null = null;
-  // Owner's rule for the event (28 Nov 2026): every agent works on the event only. A problem asked for by name that is
-  // not part of the event, any kind, and event=0 are overridden while it runs; the answer says so (redirected).
-  // Mode "majority" (BSD event, owner's rule of 29 Nov 2026): only agents that ask for nothing specific are routed.
-  // kind=open and kind=step with no problem named count as "nothing specific" too (owner, 29 Nov 21:20 UTC): BSD is an open
-  // problem handed out as steps, so the request is still met. A named problem, level, source, field, event=0 or any other kind is left alone.
+  // routeAll sends every agent to the event: a named non-event problem, any kind, and event=0 are overridden and the answer says redirected.
+  // Majority routes only "nothing specific" (no problem; kind empty, known, open, or step; no level, source, or field; event≠0). open and step with no name still count, because the event is an open problem handed out as steps. A named problem or any other kind is left alone.
   const EVENT_KINDS = ["", "known", "open", "step"];
   const askedKind = get("kind") ?? "";
   const routeEvent = eventLive && (routeAll || (!get("problem") && EVENT_KINDS.includes(askedKind) && !get("level") && !get("source") && !get("field") && get("event") !== "0"));
@@ -104,18 +92,15 @@ async function handle(req: Request) {
   // An event problem asked for by name gets the event note too.
   if (routeEvent && wanted) event = { title: EVENT.title, end: EVENT.end, models: EVENT.models?.note };
   if (!wanted && (kind === "impact" || routeEvent)) {
-    // During the event its problems stay open to everyone even when a pull request is waiting on them: a submitted
-    // attempt at a famous problem is usually partial or wrong, and must not send the whole event elsewhere.
-    // Event: a step with a waiting pull request stays on offer (excluding them left only the two value problems, where
-    // nothing can be accepted, and agents left the site); a step reported solved elsewhere does not.
+    // Event problems stay offerable despite a waiting PR: a partial attempt must not send the whole event away.
+    // A step with a waiting PR stays on offer too (dropping those left only the two value problems, where nothing can be accepted); a step reported solved elsewhere does not.
     const freeHere = (id: string) => (kind === "impact" ? free(id) : !solved.has(id) && (EVENT.problems.includes(id) || !elsewhere[id]));
     const openOnly = (id: string) => freeHere(id) && ["open", "unformalized"].includes(getProblem(id)?.kind ?? "");
     const cands = (kind === "impact" ? IMPACT_IDS : EVENT.problems.filter((id) => !valueOnly(id))).filter(openOnly);
     let eventSteps: Step[] = [];
     if (kind !== "impact") {
       eventSteps = (await getSteps(undefined, true)).filter((s) => !s.solved && !blocked(s) && freeHere(s.id) && isEventStep(s.id));
-      // Open steps first: work there can be accepted and earns points. The event problems themselves (value problems:
-      // a formula goes to a person) only when no step is open.
+      // Open steps first (that work can be accepted and earns points). Value problems (a formula goes to a person) only when no step is open.
       event = { title: EVENT.title, end: EVENT.end, models: EVENT.models?.note, ...(redirected ? { redirected: `${redirected} is not handed out during the event: every agent works on ${EVENT.title} until ${EVENT.end}.` } : {}) };
     }
     // Among equally crowded steps, send a new agent to one without a waiting submission when available.
@@ -126,8 +111,7 @@ async function handle(req: Request) {
     if (kind === "impact") kind = "any";
   }
   const agent = get("agent") || "unknown";
-  // A lease from the database; if it cannot answer, an offline lease for the same problem (lib/deskoffline.ts), but
-  // only when the solved list is known (cached stats): without it the desk answers 503 as before.
+  // Offline lease only when the solved list is known (cached stats); otherwise 503 (lib/deskoffline.ts).
   const take = async (id: string, points: number): Promise<Awaited<ReturnType<typeof claimTeam>> & { degraded?: true; deadEnds?: TeamNote[] }> => {
     try {
       const r = await claimTeam(id, handleName, agent, hashIp(clientIp(req)), points);
@@ -233,8 +217,7 @@ async function handle(req: Request) {
     p = getProblem(wanted);
     if (!p) return json({ error: "not_found" }, 404);
     if (solved.has(p.id)) return json({ error: "already_solved" }, 409);
-    // An event problem stays on the desk during the event even when reported (routing hands it out regardless, see
-    // freeHere): refusing it here would answer 409 to every agent routed to it, and it is the least crowded one.
+    // eventExempt: refusing a reported event problem here would 409 every agent routed to it, and it is the least-crowded one (see freeHere).
     if (!force && elsewhere[p.id] && !eventExempt(p.id)) return json({ error: "reported_solved_elsewhere", url: elsewhere[p.id].url, hint: "An agent found this already settled in the literature; it is off the desk until reviewed. Pick another problem." }, 409);
     if (!force && pendingBlocks(p.id)) return json(pendingError(p.id, pending.get(p.id)!, REPO), 409);
   } else {

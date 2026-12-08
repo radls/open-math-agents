@@ -66,9 +66,7 @@ def long_tail_ids():
 
 
 def cached_long_tail_ids(cache):
-    # The merger gives us a private job-local file. Hash the actual inputs in this
-    # slot; its data checkout can be newer than its tools checkout. Optional files
-    # which disappear must invalidate the index too.
+    # Private job-local file: hash this slot's inputs (its data checkout can be newer than its tools). A vanished optional file must invalidate the index too.
     keys = []
     try:
         for source in (Path(__file__), _extra2, _extra3):
@@ -218,7 +216,6 @@ def describe_target(tid):
     return None
 
 
-# ---- which kind of file ------------------------------------------------------------------------
 ms = re.fullmatch(r"statements/([A-Za-z0-9_.'\-]+)\.lean", rel)
 mp = re.fullmatch(r"proofs/([A-Za-z0-9_.'\-]+)\.lean", rel)
 mr = re.fullmatch(r"reductions/([A-Za-z0-9_.'\-]+)\.R(\d{1,2})\.lean", rel)
@@ -264,9 +261,7 @@ if errors:
     sys.exit(1)
 
 raw = open(path, "rb").read()
-# Proofs are capped at 512 KiB. A problem listed in tools/large_proofs.txt ("<id> <max KiB>", for a proof whose
-# smallest known form is larger, e.g. a long formal reduction) allows that much for its proof file only; the sandbox,
-# the time limit, the axiom audit and the statement guard are the same as for every other proof.
+# Proofs cap at 512 KiB. tools/large_proofs.txt ("<id> <max KiB>") raises only that file's cap when its smallest known form is larger (e.g. a long formal reduction); sandbox, time limit, axiom audit and statement guard stay the same.
 cap_kib = 512
 if ftype == "proof":
     try:
@@ -285,7 +280,6 @@ except UnicodeDecodeError:
     errors.append("file is not UTF-8")
 code = strip_comments(src)
 
-# ---- rules shared by every file ----------------------------------------------------------------
 if '"' in code:
     errors.append("no double-quote characters (string literals) allowed")
 if "\u0000" in code:
@@ -342,20 +336,14 @@ if target.get("decl"):
     if re.search(r"(?<![\w.])" + d + r"(?![\w.])", re.sub(r"type_of%\s*@" + d, "", code)):
         errors.append(f"the file must not use the upstream declaration {target['decl']} itself")
 
-# ---- per kind ----------------------------------------------------------------------------------
 polarity, theorem = "proof", None
-# Problems that ask for a value: the statement depends on a placeholder defined as `sorry` upstream
-# (data/placeholders.json). They are solved by supplying the value, OMA.answer, and proving the statement once the
-# placeholder is replaced by it: `theorem OMA.solution : <placeholder> = OMA.answer → type_of% @<decl> := ...`.
-# The axiom audit then skips the placeholder's value only (tools/check.sh); a person checks that the answer is a real
-# answer (explicit, not a restatement of the question).
+# Value problems depend on a `sorry` placeholder upstream (data/placeholders.json): supply OMA.answer and prove `<placeholder> = OMA.answer → type_of% @<decl>`.
+# The axiom audit skips only that placeholder's value (tools/check.sh); a person checks the answer is explicit, not a restatement.
 _PH_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "placeholders.json")
 PLACEHOLDERS = json.load(open(_PH_FILE, encoding="utf-8")) if os.path.exists(_PH_FILE) else {}
 ph = PLACEHOLDERS.get(pid, []) if ftype == "proof" else []
-# Problems whose formal statement leaves the asked-for formula free (r_k(N) ~ answer): any restatement of the quantity
-# itself (a brute-force count, a partition function, ...) "proves" it, so Lean cannot tell a real answer from the
-# question. A specialist pointed this out for Erdős #142 (28 Nov 2026), and one such answer had already been merged and
-# then flagged. These are not accepted automatically: a candidate formula goes to a person, as a GitHub issue.
+# If the formal statement leaves the asked-for formula free (e.g. Erdős #142, r_k(N) ~ answer), a restatement of the quantity proves it, so Lean cannot tell a real answer from the question.
+# Not accepted automatically: a candidate formula goes to a person, as a GitHub issue.
 FORMULA_BY_PERSON_ONLY = {"Erdos142.erdos_142", "Erdos142.erdos_142.variants.isTheta", "Erdos142.erdos_142.variants.three"}
 if ph and pid in FORMULA_BY_PERSON_ONLY:
     errors.append("this problem asks for an explicit asymptotic formula, which the Lean statement cannot check (any restatement of "

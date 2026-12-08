@@ -130,7 +130,6 @@ check "brief: downloads" 'grep -q "BRIEF FOR $PID" .oma/briefs/$PID.txt'
 OUT="$(tools/oma.sh status 2>&1)"
 check "status: prints live agents" '[[ "$OUT" == *"live agents: 3"* ]]'
 
-# ---- the team board (022) ----------------------------------------------------------------------------------------
 # A stub Lean: "lake build" succeeds; "lake env lean F" reports an error on the line of F that contains BADLEMMA.
 cat > "$T/bin/lake" <<'EOF'
 #!/usr/bin/env bash

@@ -1,21 +1,12 @@
 #!/usr/bin/env bash
-# Census for the batch checker: the first job of .github/workflows/batch-check.yml, before the shards start. It writes
-# $OUT (uploaded as the artifact bcensus of the same run, which every shard downloads):
-#   done.tsv        heads the batch checker already answered: the newest trusted artifact of every shard (bv-0 ..
-#                   bv-<MAX_SHARDS - 1>, whatever the shard count was) and the previous census
-#   reviewed.tsv    exact PR and head pairs already disposed of by the trusted merger in this snapshot
+# Census for the batch checker: the first job of .github/workflows/batch-check.yml, before the shards start. Writes $OUT (artifact bcensus, downloaded by every shard).
+#   done.tsv         heads already answered: newest trusted artifact of every shard (bv-0 .. bv-<MAX_SHARDS - 1>) and the previous census
+#   reviewed.tsv     exact PR and head pairs already disposed of by the trusted merger in this snapshot
 #   green-queue.tsv  checkpoint time, then PR/head pairs with individual green checks waiting for the merger
-#   rej.tsv         heads check-proof.yml rejected (runs concluded "failure"): the previous census plus the runs created
-#                   since its cursor minus 6 hours (a run can finish hours after it was created); the first census
-#                   reads them all, in 6-hour slices (GitHub lists at most 1,000 runs per query)
-#                   Only rejections whose verdict can still reach the pull request count (see REJ_FROM below).
-#   verdicts.jsonl  the batch verdicts of the last 3 hours, which the shards publish again (so a merger that was away
-#                   finds them even though this run's artifacts replace the previous run's)
-#   cursor          the newest creation time seen
-# Only artifacts of runs of this workflow on main started by a schedule, a dispatch or a push are read: an artifact of
-# the same name uploaded by a pull request's run is ignored. A check-proof run counts by its title and head together:
-# a run can only say something about the head it ran on. Nothing here can make a head be accepted: at worst a forged
-# entry makes the batch checker skip a head, which check-proof (or a new push) still answers.
+#   rej.tsv          heads check-proof.yml rejected (conclusion failure): previous census plus runs created since its cursor minus 6 hours (a run can finish hours after creation); the first census reads them all, in 6-hour slices (GitHub lists at most 1,000 runs per query). Only rejections whose verdict can still reach the pull request count (see REJ_FROM).
+#   verdicts.jsonl   batch verdicts of the last 3 hours, which the shards publish again (a merger that was away still finds them after this run's artifacts replace the previous run's)
+#   cursor           the newest creation time seen
+# Only artifacts of this workflow on main started by a schedule, a dispatch or a push are read; a same-named artifact from a pull request's run is ignored. A check-proof run counts by its title and head together (it can only speak for the head it ran on). Nothing here can accept a head: at worst a forged entry makes the batch checker skip a head, which check-proof (or a new push) still answers.
 # API: ~2 calls per shard artifact, 1 per trusted run, 1-2 per 6 hours of check-proof runs. Needs GH_TOKEN, REPO, OUT.
 set -uo pipefail
 OUT="${OUT:?}"; MAX_SHARDS="${MAX_SHARDS:-16}"; mkdir -p "$OUT" "$OUT/tmp"
@@ -57,11 +48,8 @@ for (( A = FROM; A < NOW; A += 21600 )); do
   gh api --paginate "repos/$REPO/actions/workflows/check-proof.yml/runs?status=failure&per_page=100&created=$(date -u -d "@$A" +%FT%TZ)..$(date -u -d "@$B" +%FT%TZ)" \
     --jq '.workflow_runs[] | [.display_title, .head_sha, .created_at] | @tsv' >> "$T/runs.tsv" || { echo "cannot list check-proof runs" >&2; exit 1; }
 done
-# The repository moved to lefttosolve2 on 28 Nov 2026 at 08:22 UTC and the artifacts of earlier check-proof runs did
-# not come along: the merger cannot read those verdicts, so a rejection from before the move never reached its pull
-# request (956 open PRs from 02:00-03:30 alone had no comment). Rejections from runs created before REJ_FROM are not
-# skipped any more: the batch checker checks those heads again and its verdict goes out like any other. Pull requests
-# that already carry a comment (a verdict was reported) stay skipped. Search API: its own budget, ~1 call per 100.
+# Rejections from runs created before REJ_FROM are not skipped: the batch checker checks those heads again and its verdict goes out like any other. Pull requests that already carry a comment (a verdict was reported) stay skipped.
+# Search API: its own budget, ~1 call per 100.
 REJ_FROM="${REJ_FROM:-2026-11-28T08:30:00Z}"
 : > "$T/commented.txt"
 for PAGE in $(seq 1 10); do

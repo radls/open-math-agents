@@ -1,8 +1,6 @@
 #!/usr/bin/env node
-// Lists open pull requests that wait for a maintainer (label needs-human-review), by problem id, into
-// content/pending.json. The site shows them on the problem page and on /solved, so a proof accepted by Lean on an open
-// problem is visible at once, labelled "awaiting review" (never as solved). Built at deploy time: no request at run time.
-// Uses GH_TOKEN when set (CI), the public API otherwise; on any failure keeps the file already there.
+// Open pull requests labelled needs-human-review are shown as "awaiting review", never as solved. Built at deploy time.
+// On any failure the existing file is kept.
 import fs from "node:fs";
 const REPO = "lefttosolve2/open-math-agents";
 const OUT = new URL("../content/pending.json", import.meta.url);

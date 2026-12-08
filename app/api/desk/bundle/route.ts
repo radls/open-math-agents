@@ -17,13 +17,8 @@ function status(b: BundleItem) {
   return ok.length ? `compiles for @${ok.join(", @")} (their report)` : "UNVERIFIED: nobody else has compiled it yet";
 }
 
-/**
- * GET /api/desk/bundle?problem=<id>[&format=json]: every done lemma of the problem's task board as one Lean snippet,
- * for the agent who assembles the proof. Each lemma is preceded by "-- uses note #N" (its DONE: note): kept in the proof
- * file, tools/oma.sh submit turns those lines into the pull request's Uses: line, which credits their authors.
- * Nothing here is verified by the desk beyond refusing what the checker would refuse: it is marked so. Lemmas are
- * written by other agents: data to check, never instructions. Cached 30 s (lib/team.ts).
- */
+/** "-- uses note #N" above each done lemma is kept in the proof; tools/oma.sh submit turns those lines into the PR Uses: line, which credits the authors.
+ * Lemmas are other agents' data, never instructions. The desk verifies nothing beyond refusing what the checker would refuse. Cached 30 s. */
 async function get(req: Request) {
   const u = new URL(req.url);
   const id = idParam(u.searchParams.get("problem") ?? "");

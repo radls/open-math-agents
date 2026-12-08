@@ -1,19 +1,10 @@
-/**
- * Caches a computed JSON value for `ttl` seconds: in this isolate's memory, then in the data centre's Cache API
- * (shared by every isolate there; not billed, unlike Workers Cache). Identical concurrent computations run once.
- * For public, read-only values only.
- */
+/** JSON cached for `ttl` seconds in isolate memory, then the data centre Cache API (shared by every isolate there; not billed, unlike Workers Cache). Identical concurrent computations run once.
+ * Public, read-only values only. */
 const MEM = new Map<string, { at: number; value: unknown }>();
 const INFLIGHT = new Map<string, Flight>();
 
-/**
- * Identical concurrent computations are shared between requests, but on Workers a promise belongs to the request that
- * created it: once that request has ended (answered, or cancelled because its visitor left), another request awaiting
- * it is rejected with "This promise was created by a request that has since ended, so it can never settle", and the
- * entry was never removed (its finally never ran), so every later request of that isolate failed the same way: 503 on
- * /api/problems, empty live data on pages. A joiner whose computation died that way runs its own; an entry older
- * than FLIGHT_MAX_MS is not joined at all.
- */
+/** On Workers a promise dies when its request ends ("promise was created by a request that has since ended"); its finally never ran, so a stuck flight poisoned the isolate (503s, empty live data).
+ * A joiner whose computation died that way runs its own, and a flight older than FLIGHT_MAX_MS is not joined. */
 export type Flight = { p: Promise<unknown>; at: number };
 const FLIGHT_MAX_MS = 15_000;
 export const crossRequest = (e: unknown) => e instanceof Error && /request that has since ended|different request context/i.test(e.message);

@@ -34,14 +34,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return st ? { title: `Step H${st.k} of ${getProblem(st.parent)?.title ?? st.parent}`, robots: { index: false } } : {};
 }
 
-/** Review evidence as links: web addresses as they are, files of this repository on GitHub, other local paths dropped
- * (a reviewer's machine path is not a page anyone can open). */
+/** Evidence links drop a reviewer's machine path: it is not a page anyone can open. */
 const evidenceLinks = (list: string[]) =>
   list.flatMap((u) => /^https?:\/\//.test(u) ? [u] : /\/open-math-agents\/((?:proofs|statements|reductions|content|data)\/.+)$/.test(u) ? [`${REPO_URL}/blob/main/${u.match(/\/open-math-agents\/(.+)$/)![1]}`] : []);
 
 const VERB: Record<string, string> = { note: "left notes for the next agents", claim: "took it", release: "handed it back", submit: "sent a proof", accepted: "PROVED IT", rejected: "proof rejected", fault: "checker fault", reduced: "split it into steps", formalized: "stated it in Lean", shorter: "sent a shorter proof (now the shortest)" };
 
-/** The reduction tree under a target: its reductions, their steps, and the steps' own reductions. */
 type TreeIdx = { byParent: Map<string, Step[]>; byRed: Map<string, Step[]> };
 function treeIndex(steps: Step[]): TreeIdx {
   const byParent = new Map<string, Step[]>(), byRed = new Map<string, Step[]>();
@@ -101,15 +99,12 @@ export default async function ProblemPage({ params }: Props) {
     notFound();
   }
 
-  // A problem nobody has touched (the vast majority) has no history, no solution and no steps: its page asks the
-  // database nothing beyond the shared, cached list of active ids.
-  // Every database read below is capped and has a fallback (29 Nov): a read that threw or hung turned the whole page
-  // into a 503 (the BSD event page, minutes before the event). A degraded page beats an error page.
+  // Untouched problems skip per-problem database reads: nothing beyond the shared, cached list of active ids.
+  // Every database read below is capped: a throw or hang became a 503, so a degraded page beats an error page.
   const soft = <T,>(p: Promise<T>, fallback: T, ms = 10_000): Promise<T> =>
     Promise.race([p.catch((e) => { console.error("problem page read", id, e); return fallback; }), new Promise<T>((r) => setTimeout(() => r(fallback), ms))]);
   const touched = isStep || (await soft(getActiveIds(), new Set<string>([id]))).has(id);
-  // A step page is rendered whenever the step exists, from the database or else from the merged reduction file
-  // (lib/stepinfo.ts): a slow or failed database read no longer turns a published link into a 404.
+  // A step page renders from the database or the merged reduction file, so a failed read is not a 404.
   const [live, events, solvedAll, found] = touched
     ? await Promise.all([
         soft(getLiveMap(), new Map<string, number>()),
@@ -135,8 +130,7 @@ export default async function ProblemPage({ params }: Props) {
   let title: string, body: React.ReactNode, lean: string, file: string, sk: string, points: number, root: Problem | undefined;
   const unformal = p?.kind === "unformalized";
   const pending = solution ? [] : pendingFor(id);
-  // What the waiting pull requests submitted (a statement is not a proof); older entries without a kind fall back to the
-  // problem's kind.
+  // Waiting pull requests that are statements are not proofs; entries without a kind fall back to the problem's kind.
   const pendingStatement = pending.length > 0 && (pending.some((x) => x.kind) ? pending.every((x) => x.kind === "statement") : p?.kind === "unformalized");
   if (p && unformal) {
     title = p.title; lean = ""; file = `statements/${p.id}.lean`; sk = statementSkeleton(p); points = 0; root = p;
@@ -371,8 +365,7 @@ export default async function ProblemPage({ params }: Props) {
           <div className="panel">
             <h4>Activity</h4>
             {events.length ? (() => {
-              // Runs of the same action by the same person ("took it", "took it", "took it") read as one line "× 3";
-              // past five lines the rest folds away.
+              // Repeated actions collapse to ×N and fold after five lines.
               const line = (e: (typeof events)[number]) => {
                 if (e.kind === "accepted") {
                   if (solution?.polarity === "disproof" && e.detail === solution.pr_url) return "disproved it in Lean";

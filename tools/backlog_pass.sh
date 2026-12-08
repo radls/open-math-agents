@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# One pass over the pull requests that waited under the old human-review rule (label needs-human-review): merge those
-# whose latest check of their exact head commit was accepted, after re-running the linter from main; remove the label
-# where that check rejected the commit. Covers every labelled pull request (all pages), LANES at a time, each lane in its
-# own copy of main. Needs: GH_TOKEN REPO [OMA_SITE] [LANES]; the current directory holds base/ (main).
+# One pass over needs-human-review: merge a PR whose latest check of its exact head was accepted, after re-linting from main; drop the label when that check rejected it.
+# Every labelled PR (all pages), LANES at a time, each lane in its own copy of main. Needs GH_TOKEN REPO [OMA_SITE] [LANES]; cwd holds base/ (main).
 set -uo pipefail
-# The merger (backlog.yml, tools/merger_loop.sh v2) is the only caller now; an older merger still running from before
-# tools/merger.v2 existed must not report twice, so it does nothing here.
+# An older merger, started before tools/merger.v2, must not report twice: it does nothing here.
 if [ -e base/tools/merger.v2 ] && [ -z "${MERGER_V2:-}" ]; then exit 0; fi
 if [ -e base/tools/merger.v3 ] && [ -z "${MERGER_V3:-}" ]; then exit 0; fi   # the v3 merger has taken over
 LANES=${LANES:-3}
@@ -13,8 +10,7 @@ gh api --paginate "repos/$REPO/issues?state=open&labels=needs-human-review&per_p
   --jq '.[] | select(.pull_request) | .number' > all.txt || true
 # shared API budget: stop before it runs low (the verdicts of new proofs come first)
 MINB=${BACKLOG_MIN_BUDGET:-0}
-# Proofs whose statement was already checked (content/open_review.json: confirmed first, then the others) go first:
-# a confirmed proof of an open problem counts on the site only once it is merged.
+# Statement already checked (content/open_review.json, confirmed first): a confirmed open-problem proof counts on the site only once it is merged.
 python3 -I - all.txt base/content/open_review.json <<'PY2' || true
 import json, sys
 nums = [l.strip() for l in open(sys.argv[1]) if l.strip()]
@@ -59,8 +55,7 @@ lane() {  # $1 = lane number; works in lane_$1/ with its own base/ copy and prs.
   [ "$V" = accepted ] || { echo "#$PR: check verdict is $V"; continue; }
   if gh api -H 'Accept: application/vnd.github.raw+json' "repos/$REPO/contents/$FPATH?ref=main" > incumbent.lean 2> incumbent.err; then
     if [[ "$FPATH" == proofs/* ]]; then
-      # A proof filed as an addition can qualify as a replacement after another proof lands.
-      # Leave eligible or unreadable proofs open for the normal shortest-proof review.
+      # An addition can become a replacement after another proof lands. Leave eligible or unreadable proofs open for the shortest-proof review.
       gh api -H 'Accept: application/vnd.github.raw+json' "repos/$REPO/contents/$FPATH?ref=$SHA" > submitted.lean || continue
       [[ -s incumbent.lean && -s submitted.lean ]] || continue
       LENGTHS=$(python3 -I base/tools/prooflen.py incumbent.lean submitted.lean) || continue

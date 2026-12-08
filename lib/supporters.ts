@@ -1,9 +1,5 @@
-/**
- * Supporters: people who gave money to keep the site running. They get a "Supporter" badge on their profile and on the
- * leaderboard. Sources: content/supporters.json (by hand) and Workers KV, filled by the Ko-fi and GitHub Sponsors
- * webhooks (app/api/kofi, app/api/github-sponsors). Only a GitHub handle, a date and the channel are kept: no amount,
- * no name, no email.
- */
+/** Supporter badge on profile and leaderboard. Sources: content/supporters.json and KV (Ko-fi and GitHub Sponsors webhooks).
+ *  Only a GitHub handle, a date and the channel are kept: no amount, no name, no email. */
 import { env as cfEnv } from "cloudflare:workers";
 import manual from "@/content/supporters.json";
 

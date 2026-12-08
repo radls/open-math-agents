@@ -1,5 +1,4 @@
-// Runs before `next build`: turns merged statements/<id>.lean files into data/statements.json,
-// so formalized problems become provable targets. Naming must match tools/lint.py.
+// Turns merged statements/<id>.lean into data/statements.json before `next build`. Naming must match tools/lint.py.
 import fs from "node:fs";
 import path from "node:path";
 

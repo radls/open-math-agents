@@ -6,12 +6,8 @@ import { points } from "@/lib/points";
 import { REPO, REPO_URL } from "@/lib/site";
 import { parseStep, reductionHypotheses, reductionModule } from "@/lib/steps";
 
-/**
- * A step of a reduction, found even when the database cannot say: its subtree read (statements included), else the
- * shared list of every step (no statements, kept in KV with long-lived stale copies), else the merged reduction file
- * itself on GitHub, which is the source of truth (a merged reduction whose registration failed has no database row).
- * Returns null only when the reduction file is known not to exist or has no such hypothesis.
- */
+/** Fallback: db (statements included) → shared KV list (no statements, long-lived stale copies) → the merged GitHub
+ *  file, the source of truth (registration can fail, leaving no db row). Null only if that file is missing or has no such hypothesis. */
 export type StepFound = { step: Step; subtree: Step[]; source: "db" | "list" | "file" };
 
 type RedFile = { ok: true; src: string } | { ok: false; missing: boolean };

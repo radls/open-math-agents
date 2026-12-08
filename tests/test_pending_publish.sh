@@ -66,9 +66,8 @@ publish_pending
 jq -e '(.items|map(.pr)|index(1)) != null and (.items|map(.pr)|index(2)) != null and
        (.items|map(.pr)|index(3)) == null and (.prs[0]|has("st")|not) and
        .prs[1].st == "verdict" and .prs[2].st == "rejected"' "$ROOT/posted" >/dev/null
-# A cold publisher can recover verified reasons without writing to the queue.
-# A truncated recovery retains the prior publication for one retry, and a
-# prolonged failure still lets fresh submissions through.
+# A cold publisher can recover verified reasons without writing to the queue. A truncated recovery retains the prior publication for one retry.
+# A prolonged failure still lets fresh submissions through.
 unset FLAKY_PAGE
 ACTIONS_ID_TOKEN_REQUEST_URL=https://fixture.invalid; ACTIONS_ID_TOKEN_REQUEST_TOKEN=fixture
 cp "$ROOT/posted" "$ROOT/prior"

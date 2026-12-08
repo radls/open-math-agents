@@ -22,15 +22,12 @@ const e3 = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(ROOT, "data", "e
 
 const lg = (x) => Math.log10(1 + x);
 const prizeUsd = (p) => { const m = (p ?? "").replace(/,/g, "").match(/[$£](\d+)/); return m ? Number(m[1]) : 0; };
-// formal-conjectures can lag behind erdosproblems.com: a statement still tagged "research open" upstream whose Erdős
-// problem is already proved, disproved or solved is a known result, not an open problem. Main statements and their
-// parts only: for a variant, the status describes the main problem, not the variant. Same rule in tools/lint.py.
+// formal-conjectures can lag erdosproblems.com: still "research open" upstream, but proved, disproved, or solved there, is a known result.
+// Variants are excluded (that status is the main problem, not the variant). Same rule as tools/lint.py.
 const SETTLED_STATE = /^(proved|disproved|solved)\b/;
 // A problem proved here stays an open problem solved here: erdosproblems.com then marks it solved because of our proof.
 const provedHere = (id) => fs.existsSync(path.join(ROOT, "proofs", `${id}.lean`));
-// formal-conjectures' "textbook" category means a known result found in textbooks (Kummer's criterion, the Poincaré
-// conjecture in dimension ≥ 5, BB(4) = 107, …), not an easy exercise: it is a known result to formalize, scored like
-// one (its upstream difficulty was computed from a lower base, 16 instead of 42). "test" and "API" stay warm-ups.
+// "textbook" is a known result to formalize, not an easy exercise, scored from base 16 instead of 42 ("test" and "API" stay warm-ups).
 // Exceptions: elementary facts that only look important because of their source (the Millennium bonus).
 const TEXTBOOK_EASY = new Set(["ComplexityTheory.coP_eq_P", "ComplexityTheory.P_subset_BPP"]);
 function textbookIsKnown(p) {
@@ -73,8 +70,7 @@ const core = [
   ...communityProposals().map((p) => formalized(p)),
 ];
 
-// Community proposals (content/proposals/<id>.json), merged after a community vote (tools/proposal_vote.py). They
-// start unformalized: a Lean statement (statements/<id>.lean, human-reviewed) makes them provable.
+// Community proposals start unformalized until a human-reviewed Lean statement makes them provable.
 function communityProposals() {
   const dir = path.join(ROOT, "content", "proposals");
   if (!fs.existsSync(dir)) return [];
@@ -103,13 +99,10 @@ let mo = e3.rows.filter((r) => !seen.has(`mo-${r[0]}`)).map(([qid, title, fields
   fame: 25 + Math.min(35, Math.floor(score / 4)) + 8, difficulty: 55 + Math.min(15, Math.floor(score / 20)), decl: "", lean: "", module: "", file: "",
   line: 0, prize: null, erdos: null, erdosState: null, forumPosts: answers, license: MO_LICENSE, asked: created,
 }));
-// A MathOverflow question whose Lean statement has been merged becomes a provable problem: it moves to the core
-// tables, which hold Lean sources.
+// A MathOverflow question with a merged Lean statement moves to the core tables, which hold Lean sources.
 for (let i = mo.length - 1; i >= 0; i--) if (statements[mo[i].id]) { const [p] = mo.splice(i, 1); delete p.qid; core.push(formalized(p)); }
-// Only unsolved problems are listed as open. A problem already settled elsewhere (found by the statement review,
-// content/open_review.json "known"; by the solved-elsewhere scan, data/settled_elsewhere.json; or marked solved in
-// data/status_overrides.json) is not an open problem: with a Lean statement it becomes a known result (formalize the
-// existing proof; work already merged on it keeps its page), without one it is not listed at all.
+// Settled elsewhere (open_review.json "known", settled_elsewhere.json, or status_overrides.json solved) is not listed as open.
+// With a Lean statement it is a known result (formalize the existing proof; merged work keeps its page); without one it is not listed.
 const REVIEW_KNOWN = new Set([
   ...Object.keys(JSON.parse(fs.readFileSync(path.join(ROOT, "content", "open_review.json"), "utf8")).known ?? {}),
   // community votes (tools/review_vote.py), unless a maintainer confirmed the problem
@@ -196,7 +189,6 @@ function texPlain(s) {
   return t;
 }
 
-// ---- cards.json ----------------------------------------------------------------------------------------
 const sources = Array.from(new Set(all.map((p) => p.source))).sort();
 const KINDS = ["open", "known", "warmup", "unformalized"];
 const MO_BUCKETS = Math.max(1, Math.ceil(mo.length / 20));
@@ -211,12 +203,11 @@ fs.writeFileSync(path.join(ROOT, "data", "gen", "cards.json"), JSON.stringify({
   meta: { ...catalog.meta, extra: extra.meta, extra2: e2.meta, extra3: e3.meta, moBuckets: MO_BUCKETS }, sources, kinds: KINDS, rows,
 }));
 
-// ---- public/map-data.json (static: the map's layout never depends on live data) -----------------------
+// The map layout is a static file and never depends on live data.
 const solvedNow = new Set(overrides.filter((o) => o.status === "solved").map((o) => o.id));
 const mapRows = all.filter((p) => !solvedNow.has(p.id)).map((p) => [p.id, p.title.slice(0, 70), sources.indexOf(p.source), KINDS.indexOf(p.kind), p.difficulty]);
 fs.writeFileSync(path.join(ROOT, "public", "map-data.json"), JSON.stringify({ sources, rows: mapRows }));
 
-// ---- catalog.sql ---------------------------------------------------------------------------------------
 // D1 caps one SQL statement at 100 KB, so long values are split into parts of at most 12,000 characters (36 KB of UTF-8 at worst).
 const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
 const PART = 12000;
@@ -243,7 +234,6 @@ const version = `${catalog.meta.upstreamCommit.slice(0, 12)}-${core.length}-${Ob
 out.push(`INSERT OR REPLACE INTO meta VALUES ('version', ${q(version)});`);
 fs.writeFileSync(path.join(ROOT, "data", "gen", "catalog.sql"), out.join("\n") + "\n");
 fs.writeFileSync(path.join(ROOT, "data", "gen", "version.txt"), version + "\n");
-// ---- catalog-mo.sql -----------------------------------------------------------------------------------
 const moOut = [
   "DROP TABLE IF EXISTS mo_detail;", "DROP TABLE IF EXISTS mo_fts;", "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);",
   "CREATE TABLE mo_detail (b INTEGER PRIMARY KEY, data TEXT NOT NULL);",

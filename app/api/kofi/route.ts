@@ -1,9 +1,4 @@
-/**
- * Ko-fi webhook (Ko-fi > Settings > API > Webhooks: https://lefttosolve.com/api/kofi). Ko-fi posts a form with one field,
- * `data`, holding JSON with the account's verification token. A public donation whose message names a GitHub handle
- * ("@handle" or "github: handle") gives that person the Supporter badge. Nothing else is stored.
- * Needs the Worker secret KOFI_VERIFICATION_TOKEN (the token shown on that Ko-fi page).
- */
+/** Form field `data` holds JSON with the verification token. Only a public donation whose message names a GitHub handle gets a badge; nothing else is stored. Secret KOFI_VERIFICATION_TOKEN. */
 import { addSupporter, githubLogin, handleFromMessage, safeEqual, workerSecret } from "@/lib/supporters";
 
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });

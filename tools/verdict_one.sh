@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Verdict for one finished check-proof run (trusted: never runs pull request code). Extracted unchanged from
-# verdict.yml so the merger loop (backlog.yml) and verdict.yml share it.
-# Needs: GH_TOKEN REPO RUN_URL RUN_ID RUN_ATTEMPT HEAD_SHA [OMA_SITE]; the current directory holds artifact/ (the run's
-# verdict artifact) and base/ (main, with tools/ and data/).
+# Verdict for one finished check-proof run. Trusted: never runs pull request code. Shared by the merger loop (backlog.yml) and verdict.yml.
+# Needs: GH_TOKEN REPO RUN_URL RUN_ID RUN_ATTEMPT HEAD_SHA [OMA_SITE]; cwd holds artifact/ (the run's verdict) and base/ (main, with tools/ and data/).
 set -euo pipefail
 T0=$(date +%s); TL=""; tick() { TL="$TL $1=$(( $(date +%s) - T0 ))"; }
 trap 'tick end; echo "Tphases=${TL# }"' EXIT
@@ -15,8 +13,7 @@ comment_gate() {  # one rejection comment per 8 seconds for all the merger's slo
   if [ $(( N - L )) -ge "${OMA_COMMENT_EVERY:-8}" ]; then echo "$N" > "$G"; flock -u 6; return 0; fi
   flock -u 6; return 1
 }
-# The merger (backlog.yml, tools/merger_loop.sh v2) is the only caller now; an older merger still running from before
-# tools/merger.v2 existed must not report twice, so it does nothing here.
+# An older merger, started before tools/merger.v2, must not report twice: it does nothing here.
 if [ -e base/tools/merger.v2 ] && [ -z "${MERGER_V2:-}" ]; then exit 0; fi
 if [ -e base/tools/merger.v3 ] && [ -z "${MERGER_V3:-}" ]; then exit 0; fi   # the v3 merger has taken over
 PR=$(head -c 12 artifact/pr.txt | tr -cd '0-9')
@@ -180,9 +177,7 @@ case "$VERDICT" in
       else exit 1
       fi
     fi
-    # Everything Lean accepts is merged and credited at once (no human gate). A proof of an open problem shows
-    # on the site as "proof accepted, statement being verified" until its formal statement is checked against
-    # the original problem (content/open_review.json); a statement merged here is checked the same way.
+    # Everything Lean accepts is merged and credited at once (no human gate). A proof of an open problem shows on the site as "proof accepted, statement being verified" until its formal statement is checked against the original problem (content/open_review.json); a statement merged here is checked the same way.
     if [ "$MODE" = replace ]; then
       MSG="**ACCEPTED: shorter proof** of \`$PID\` ($NEWLEN characters against $OLDLEN, comments and spaces not counted). Merged: it replaces the previous proof, and you are credited with the shortest proof of this problem (the first solve stays with whoever proved it first). [Run]($RUN_URL)"
     elif [ "$KIND" = "statement" ]; then
@@ -198,19 +193,14 @@ case "$VERDICT" in
     {
       MERGED=0; GMRC=1; OUT=""
       gitmerge() { PR="$PR" HEAD_SHA="$HEAD_SHA" FPATH="$FPATH" MODE="$MODE" TITLE="$(jq -r '.title // ""' pr.json)" bash base/tools/git_merge.sh 2> git_merge.log; }
-      # Merge by git first while tools/merge_by_git is on main (delete that one file to go back to the merge API):
-      # tools/git_merge.sh pushes one commit on main that adds exactly the checked file of the pinned head, with the
-      # head as second parent so GitHub marks the pull request merged, after the duplicate and shortest-proof rules
-      # against main at push time. No API call, where the merge API costs one or two and refuses some pull requests.
-      # The merged pull request is then the verdict: no comment. Exit 2 there: a rule says no (handled below); any
-      # other failure falls back to the merge API.
+      # Merge by git first while tools/merge_by_git is on main (delete that file to use the merge API). tools/git_merge.sh pushes one commit on main that adds exactly the checked file of the pinned head, second parent the head, after duplicate and shortest-proof rules at push time. No API call: the merge API costs one or two and refuses some pull requests. The merged pull request is the verdict (no comment).
+      # Exit 2: a rule says no (handled below); any other failure falls back to the merge API.
       if [ -f base/tools/merge_by_git ] && [ -f base/tools/git_merge.sh ]; then
         tick premerge; if GM="$(gitmerge)"; then MERGED=1; MERGE_SHA="$GM"; echo "merged by git: $GM"; else GMRC=$?; echo "git merge ($GMRC): $(tail -c 300 git_merge.log)"; fi
       fi
       if [ "$MERGED" = 0 ] && [ "$GMRC" != 2 ]; then
       if [ "${REMERGE:-0}" = 0 ]; then comment "$MSG"; fi   # a merge retry does not repeat the verdict
-      # Many verdicts merge at once: GitHub refuses a merge when main moved a moment before ("Base branch
-      # was modified"). That is a race, not a rejection: retry with a random pause, a few times.
+      # Many verdicts merge at once: GitHub refuses a merge when main moved a moment before ("Base branch was modified"). That is a race, not a rejection: retry with a random pause, a few times.
       # GitHub never merges a draft: an accepted draft is marked ready first.
       if [ "$(jq -r .draft pr.json)" = "true" ]; then
         gh pr ready "$PR" --repo "$REPO" || true
@@ -229,8 +219,7 @@ case "$VERDICT" in
         echo "$OUT" | grep -qiE "base branch was modified|try the merge again|is not mergeable|still a draft|timeout|502|503" || break
         sleep $(( (RANDOM % 20) + 5 * TRY ))
       done
-      # Both merge APIs refuse this token for some pull requests ("Resource not accessible by integration": #7514,
-      # #7562, #7031 stayed open for a day): the same merge by git, if not tried above.
+      # Both merge APIs refuse this token for some pull requests ("Resource not accessible by integration"): the same merge by git, if not tried above.
       if [ "$MERGED" = 0 ] && [ ! -f base/tools/merge_by_git ] && printf '%s' "$OUT" | grep -q "not accessible by integration" && [ -f base/tools/git_merge.sh ]; then
         if GM="$(gitmerge)"; then MERGED=1; MERGE_SHA="$GM"; echo "merged by git: $GM"; else GMRC=$?; echo "git merge ($GMRC): $(tail -c 300 git_merge.log)"; fi
       fi
@@ -254,10 +243,8 @@ case "$VERDICT" in
       fi
     } ;;
   rejected) printf '%s\n' "$REASON" > reason.txt   # for the merger: the submission status on the site
-    # GitHub allows about 80 comments a minute and 500 an hour (secondary rate limit, whatever the token): rejection
-    # comments share one gate on the runner, one per 8 seconds. Over it, a check-proof rejection is shown by its red
-    # check, and every rejection (batch ones too) shows its reason on the site (reason.txt), without a comment.
-    # (Batch rejections used to wait for a later pass; they came back every 90 s and took most of the slots.)
+    # GitHub allows about 80 comments a minute and 500 an hour (secondary rate limit, whatever the token): rejection comments share one gate on the runner, one per 8 seconds.
+    # Over it, a check-proof rejection is shown by its red check, and every rejection (batch ones too) shows its reason on the site (reason.txt), without a comment.
     if comment_gate; then
       comment "**REJECTED**: $REASON. Push a fixed file to this pull request, or move on. [Run]($RUN_URL)"
     else

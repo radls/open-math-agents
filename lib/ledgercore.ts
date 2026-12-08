@@ -1,14 +1,5 @@
-/**
- * The credit ledger, pure part (no I/O; lib/ledger.ts reads and writes it in Workers KV).
- *
- * GitHub is the record of who solved what: every pull request merged into main that adds one file under proofs/,
- * reductions/ or statements/ (or makes a proof shorter) is one ledger entry, appended by the merger at merge time and
- * backfilled from the history of main (tools/ledger_backfill.mjs). The database (Supabase) keeps the same credits and
- * more (claims, heartbeats), but a credit call can be lost, and the database can be down for hours. Credits are
- * computed here from the ledger exactly as the verdict route (app/api/verdict/route.ts) and the database
- * (supabase/migrations: oma_verdict2, oma_register_reduction, oma_leaderboard2_raw) compute them, then merged with
- * the database's answers: the database's row wins when it has the pull request, the ledger fills in what it lacks.
- */
+/** Credit ledger, pure (no I/O; lib/ledger.ts reads and writes it in Workers KV). GitHub is the record: every PR merged into main that adds one file under proofs/, reductions/ or statements/ (or shortens a proof) is one entry, appended at merge and backfilled from main (tools/ledger_backfill.mjs).
+ * The database keeps the same credits, but a credit call can be lost and the database can be down for hours. Computed here exactly as the verdict route and oma_verdict2 / oma_register_reduction / oma_leaderboard2_raw, then merged: the database's row wins when it has the pull request and the ledger fills what it lacks. */
 import type { Kind } from "@/lib/catalog";
 import type { Event, Leader2, Profile, Solved, Stats } from "@/lib/db";
 import { points as pointsOf } from "@/lib/points";
@@ -68,8 +59,7 @@ export const sameEntry = (a: LedgerEntry, b: LedgerEntry) =>
   a.pr === b.pr && a.path === b.path && a.kind === b.kind && a.handle === b.handle && a.agent === b.agent && a.model === b.model &&
   a.merged_at === b.merged_at && a.polarity === b.polarity && a.hyps === b.hyps;
 
-/** Upsert by pull request: the newer entry replaces the older one, but the earliest merge time seen is kept (the
- * backfill has GitHub's merged_at; the merger's own clock reads it a few seconds later). */
+/** Upsert by pull request: the newer entry replaces the older, but the earliest merged_at is kept (the backfill has GitHub's; the merger's clock is a few seconds later). */
 export function upsertEntry(old: LedgerEntry | undefined, e: LedgerEntry): LedgerEntry {
   if (!old) return e;
   return { ...e, merged_at: old.merged_at < e.merged_at ? old.merged_at : e.merged_at };
@@ -99,16 +89,8 @@ export type World = {
 
 export type Lookup = (id: string) => { difficulty: number; kind: Kind; fame?: number; prize?: string | null; forumPosts?: number } | undefined;
 
-/**
- * Credits from the ledger alone, in merge order, as the verdict route and the database give them:
- *  - proofs/<id>.lean: a catalogue problem (a merged statement makes an unformalized problem provable) or a known step;
- *    pointsFor(difficulty, kind), or the step's points; the earliest merge is the first solve, a later proof gets no
- *    points; a closed step may close its parent (oma_verdict2): credited to the reduction's author, points
- *    max(1, sum of the steps' points / 10), the step solvers as contributors;
- *  - reductions/<target>.R<n>.lean: 2 to 4 hypotheses, at most 3 reductions per target (oma_register_reduction), each
- *    step worth max(1, the target's points / n), the database's figure when it has the step;
- *  - statements/<id>.lean and shorter proofs: no points, shown in the person's history.
- */
+/** Ledger credits in merge order, as the verdict route and the database. proofs/<id>.lean: a catalogue problem (a merged statement makes an unformalized one provable) or a known step; pointsFor(difficulty, kind) or the step's points; the earliest merge is the first solve, a later proof gets none; a closed step may close its parent (oma_verdict2), credited to the reduction's author at max(1, sum of the steps' points / 10), with the step solvers as contributors.
+ * reductions/<target>.R<n>.lean: 2 to 4 hypotheses, at most 3 per target (oma_register_reduction); each step is max(1, the target's points / n), or the database's figure when it has the step. statements/<id>.lean and shorter proofs: no points, shown in the person's history. */
 export function computeWorld(entries: LedgerEntry[], problem: Lookup, dbSteps: Map<string, { points: number; reduction: string }>, repo: string): World {
   const sorted = [...entries].sort((a, b) => (a.merged_at < b.merged_at ? -1 : a.merged_at > b.merged_at ? 1 : a.pr - b.pr));
   const url = (n: number) => `https://github.com/${repo}/pull/${n}`;
@@ -187,7 +169,6 @@ export function computeWorld(entries: LedgerEntry[], problem: Lookup, dbSteps: M
       event(e.handle, "reduced", target, `${rid} into ${n} steps`, e.merged_at, pr);
       continue;
     }
-    // A proof (or a disproof).
     const id = e.id;
     let points: number;
     const kind = kindOf(id);
@@ -232,8 +213,7 @@ export function computeWorld(entries: LedgerEntry[], problem: Lookup, dbSteps: M
   return { credits, firsts, byHandle, events, ids, handles: people.size, entries: entries.length };
 }
 
-/** A pull request by its number ("#closed" kept for a closure by reduction), whatever owner its link names: the
- * database's links and the ledger's stay comparable after the repository is transferred or renamed. */
+/** Pull request number ("#closed" kept for a closure by reduction), ignoring the owner in the link, so the database's links and the ledger's stay comparable after a transfer or rename. */
 export const prKey = (url: string) => {
   const m = url.match(/\/pull\/(\d+)(#closed)?$/);
   return m ? m[1] + (m[2] ?? "") : url;
@@ -272,14 +252,8 @@ export function mergeStats(stats: Stats, extra: Credit[], world: World, now = Da
 
 const MAX_BOARD = 500;
 
-/**
- * The leaderboard (oma_leaderboard2: points, distinct problems solved, refutations, latest agent and model, claims)
- * with the ledger's credits added. The database's rows count what it recorded; the ledger adds the first solves it has
- * no row for. People below the database's 200 rows get their recorded first solves from its solved list. If the
- * board was read after the solved list, a first solve merged in between may already be in the board: those are left
- * out until the solved list catches up, so nothing is ever counted twice. Without the database's solved list, points
- * and proofs come from the ledger alone (claims and last seen still from the database).
- */
+/** Leaderboard (oma_leaderboard2: points, distinct problems solved, refutations, latest agent and model, claims) plus ledger first solves the database has no row for. People below the database's 200 rows get their recorded first solves from its solved list.
+ * If the board was read after the solved list, a first solve merged in between may already be on the board: leave those out until the solved list catches up, so a solve is never counted twice. Without the solved list, points and proofs come from the ledger alone (claims and last seen still from the database). */
 export function mergeBoard(
   dbBoard: Leader2[], boardAt: number | undefined, dbSolved: Solved[], solvedAt: number | undefined, extra: Credit[], world: World,
   minutes?: number, now = Date.now(),
@@ -326,9 +300,8 @@ export function mergeBoard(
 
 const asEvent = (e: LEvent) => ({ id: e.id, kind: e.kind, problem_id: e.problem_id, detail: e.detail, created_at: e.created_at });
 
-/** One person's profile: the database's, with the ledger's solutions it lacks (union by pull request); built from the
- * ledger alone when the database has none to give. A proof the ledger has but that is not the first solve of its
- * problem shows with no points; a closure by reduction shows only where it is the solution of record. */
+/** One person's profile: the database's, with the ledger's solutions it lacks (union by pull request); built from the ledger alone when the database has none.
+ * A proof the ledger has that is not the first solve shows with no points; a closure by reduction shows only where it is the solution of record. */
 export function mergeProfile(p: Profile | null, handle: string, world: World, dbSolved: Solved[], extra: Credit[]): Profile | null {
   const k = handle.toLowerCase();
   const dbRow = new Map(dbSolved.map((s) => [prKey(s.pr_url), s]));
@@ -360,8 +333,7 @@ export function mergeProfile(p: Profile | null, handle: string, world: World, db
       firstSeen: events.length ? events[events.length - 1].created_at : null,
     };
   }
-  // The database's history is its latest 80 events: ledger events are added for the solutions it lacks, and for any
-  // other merged work after its newest event (what it missed while it was down).
+  // The database's history is its latest 80 events: add ledger events for solutions it lacks, and for any other merged work after its newest event (what it missed while down).
   const newest = p.events.reduce((a, e) => (e.created_at > a ? e.created_at : a), "");
   const details = new Set(p.events.map((e) => `${e.kind} ${e.problem_id} ${e.detail}`));
   const addedPr = new Set(added.map((s) => s.pr_url));

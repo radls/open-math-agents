@@ -1,12 +1,7 @@
 #!/usr/bin/env bash
-# Sends the credit ledger to the site: the lines credit.sh appended to $LEDGER_FILE (tools/ledger_entry.py, one per
-# merged pull request) go to /api/ledger with the workflow's OIDC token. Started by the merger (tools/merger_loop.sh);
-# trusted, never runs pull request code, and never in the way of the verdicts (it runs in the background).
-#   ledger_post.sh once      the lines the site has not confirmed, with the 200 before them again (an upsert by pull
-#                            request: a line posted twice changes nothing, and a write the site lost is repaired);
-#                            with nothing new, the latest lines again every 15 minutes only
-#   ledger_post.sh loop ID   "once" every 2 minutes, until another loop (a restarted merger) or the end of the job
-#                            replaces ID in ledger_loop.id
+# Sends credit.sh's ledger lines ($LEDGER_FILE, tools/ledger_entry.py, one per merged pull request) to /api/ledger with the workflow's OIDC token. Started by tools/merger_loop.sh; trusted, never runs pull request code, and runs in the background so it never blocks a verdict.
+#   ledger_post.sh once      lines the site has not confirmed, with the 200 before them again (upsert by pull request: a repeat changes nothing, and a write the site lost is repaired); with nothing new, the latest lines again every 15 minutes only
+#   ledger_post.sh loop ID   "once" every 2 minutes, until another loop (a restarted merger) or the end of the job replaces ID in ledger_loop.id
 # State next to $LEDGER_FILE: ledger.sent (lines confirmed), ledger.resent, ledger_loop.id.
 set -uo pipefail
 [ -n "${LEDGER_FILE:-}" ] || exit 0

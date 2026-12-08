@@ -203,9 +203,7 @@ def parse_file(path, rel):
         m = DECL_RE.match(s)
         if m and pending_attr and "category" in pending_attr:
             name = m.group(2)
-            # statement: up to the ":=" that opens the proof. Statements can contain ":=" themselves
-            # (let x := …), so look for the proof opener ":= by sorry" / ":= sorry" first, and only fall
-            # back to the first ":=" when the proof is something else.
+            # Statements can contain ":=" (let x := …), so look for ":= by sorry" / ":= sorry" first, else the first ":=".
             j = i
             buf = [line]
             while j + 1 < n and len(buf) < 120:

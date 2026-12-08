@@ -1,10 +1,6 @@
 #!/usr/bin/env node
-// Load data/gen/catalog.sql into the catalogue D1 database, in batches (D1 caps one statement at 100 KB and one
-// request at a few MB).
-//   local (vite dev / preview running): node scripts/seed_d1.mjs --local http://localhost:3124
-//   remote (Cloudflare D1 import API; CLOUDFLARE_API_TOKEN, or a token injected by the network proxy):
-//     node scripts/seed_d1.mjs --remote <account_id> <database_id> [--if-changed]
-//   --if-changed skips the import when the remote meta.version already equals data/gen/version.txt.
+// Load catalog SQL into D1 in batches (one statement capped at 100 KB, one request at a few MB).
+// --if-changed skips the import when remote meta.version already equals the version file.
 import fs from "node:fs";
 import crypto from "node:crypto";
 

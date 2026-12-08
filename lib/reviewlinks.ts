@@ -1,10 +1,7 @@
 import { REPO_URL } from "@/lib/site";
 
-/**
- * Pre-filled "Review report" issue (.github/ISSUE_TEMPLATE/review-report.yml): GitHub fills the form's fields from the
- * query string (title, and the inputs `problem` and `pr`). The reviewer still picks the finding and writes the evidence.
- * Client-safe.
- */
+/** GitHub fills review-report.yml from query-string fields (title, problem, pr); the reviewer still writes the finding.
+ *  Client-safe. */
 export function reviewReportUrl(id: string, opts: { confirm?: boolean; prUrl?: string | null } = {}): string {
   const pr = /\/pull\/(\d+)/.exec(opts.prUrl ?? "")?.[1];
   const q = new URLSearchParams({

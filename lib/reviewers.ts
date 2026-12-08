@@ -3,13 +3,8 @@ import maintainerReview from "@/content/open_review.json";
 import communityReview from "@/content/community_review.json";
 import settled from "@/data/settled_elsewhere/community_reports.json";
 
-/**
- * Credit for reviewers, computed only from public files of the repository (anyone can recount it):
- *  - content/community_review.json: findings and checks recorded by a community vote (reporter and confirmers);
- *  - data/settled_elsewhere/community_reports.json: problems settled elsewhere (reporter and confirmers);
- *  - content/open_review.json: maintainer verdicts that credit a reporter ("Reported by @login").
- * Review credits are separate from points: they are never written to the desk's database.
- */
+/** Reviewer credit is counted only from public files, so anyone can recount it: community votes, settled-elsewhere
+ *  reports, and maintainer notes ("Reported by @login"). Not points, and never written to the desk database. */
 export type Reviewer = { handle: string; reports: number; confirmations: number };
 
 type Entry = { reporter?: string; confirmed_by?: string[]; reason?: string };

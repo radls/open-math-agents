@@ -70,7 +70,6 @@ def fields_for(text):
 entries = []
 seen_norm = set()
 
-# ---- Curated ---------------------------------------------------------------------------------------
 for c in json.load(open(os.path.join(HERE, "..", "data", "sources", "curated.json"), encoding="utf-8")):
     if norm(c["title"]) in known_titles:
         continue
@@ -79,7 +78,6 @@ for c in json.load(open(os.path.join(HERE, "..", "data", "sources", "curated.jso
     seen_norm.add(norm(c["title"]))
 print(f"Curated: kept {sum(1 for e in entries if e['source'].startswith('Wikipedia'))}", file=sys.stderr)
 
-# ---- OEIS ----------------------------------------------------------------------------------------
 scanned = kept = 0
 for dp, _, fs in os.walk(os.path.join(OEIS, "seq")):
     for f in fs:
@@ -149,7 +147,6 @@ for dp, _, fs in os.walk(os.path.join(OEIS, "seq")):
         seen_norm.add(norm(e["title"]))
 print(f"OEIS: scanned {scanned}, kept {kept}", file=sys.stderr)
 
-# ---- MathOverflow / Math.SE ----------------------------------------------------------------------
 se = json.load(open(SE, encoding="utf-8"))
 se_kept = 0
 for q in se:

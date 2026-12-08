@@ -1,7 +1,4 @@
-/**
- * The series behind the charts of a contributor page (components/ProfileCharts.tsx). Pure: the caller passes `info`,
- * which says what each problem or step counts as (outcomeOf) and its fields and source. All dates are UTC.
- */
+/** Pure series for the contributor charts: the caller passes `info` (outcome, fields, source of each id). All dates are UTC. */
 import type { Outcome } from "@/lib/outcome";
 
 export type Info = { outcome: Outcome; fields: string[]; source: string | null };
@@ -50,7 +47,6 @@ export function profileStats(inp: StatsInput): ProfileStats {
   let total = 0;
   const cumulative = sol.map((s) => ({ t: Date.parse(s.created_at), total: (total += s.points), id: s.problem_id, gained: s.points }));
 
-  // Proofs per day (or week).
   let perDay: ProfileStats["perDay"] = [];
   let bucket: ProfileStats["bucket"] = "day";
   if (sol.length) {
@@ -63,7 +59,6 @@ export function profileStats(inp: StatsInput): ProfileStats {
     perDay = Array.from({ length: nb }, (_, k) => ({ start: new Date((d0 + k * size) * DAY).toISOString().slice(0, 10), value: counts.get(k) ?? 0 }));
   }
 
-  // Breakdowns.
   const oc = new Map<Outcome, number>(), fc = new Map<string, number>(), sc = new Map<string, number>();
   for (const s of sol) {
     const i = inp.info(s.problem_id);
@@ -76,7 +71,6 @@ export function profileStats(inp: StatsInput): ProfileStats {
   }
   const byOutcome = OUTCOME_LABEL.filter(([o]) => oc.get(o) || o === "open").map(([o, label]) => ({ label, value: oc.get(o) ?? 0 }));
 
-  // Heatmap of every event (taken, sent, proved, handed back...) by UTC hour.
   const times = inp.events.map((e) => Date.parse(e.created_at)).filter(Number.isFinite).sort((a, b) => a - b);
   let heat: ProfileStats["heat"] = { rows: [], cells: [], mode: "date", max: 0, total: 0 };
   if (times.length) {

@@ -6,24 +6,16 @@ import { OFFLINE_LEASE, dbDown, degradedBeat } from "@/lib/deskoffline";
 import EVENT from "@/content/event.json";
 import { inEvent, valueOnly, routeAll } from "@/lib/event";
 
-/**
- * POST /api/desk/beat?lease=<lease>[&since=<note id>][&problem=<id>] every 7 minutes. Keeps the lease alive and answers
- * with your role, your teammates on the problem and the notes posted after `since` (pass the last_note of the previous
- * answer). With the task board (022, lib/team.ts) also: the board, one suggested action, assemble: true once every
- * subgoal is done, and role_change when the desk made you lead (your lead was silent for 15 minutes) or helper (you were
- * silent and someone else leads now). `problem` (optional) only makes the suggested commands name it.
- * Degraded (lib/deskoffline.ts): an offline lease, or any lease while the database is down, answers 200 with
- * degraded: true and refreshed: false; never a stop.
- */
+/** Every 7 minutes: role, teammates, notes after `since`. With the board (022): the board, one suggested action, assemble once every subgoal is done, and role_change — lead silent 15 min promotes you, your 15 min silence makes you helper.
+ * Degraded (offline lease, or any lease while the database is down): 200, degraded: true, refreshed: false; never a stop. */
 async function h(req: Request) {
   const u = new URL(req.url);
   const lease = u.searchParams.get("lease") ?? "";
   if (OFFLINE_LEASE.test(lease)) return json(degradedBeat(true), 200);
   if (!UUID.test(lease)) return json({ error: "bad_lease" }, 400);
   if (!deskOnline) return json({ error: "desk_offline" }, 503);
-  // During the live event every agent works on it (owner's rule): a heartbeat for another problem answers stop, so
-  // tools/oma.sh drops it and takes the next problem, which the desk routes to the event. Only beats that name their
-  // problem (tools/oma.sh beat) are stopped; the submission beat names none, so a finished proof can still be sent.
+  // During the live event a heartbeat for another problem answers stop, so tools/oma.sh drops it and takes the next problem, which the desk routes to the event.
+  // Only beats that name their problem are stopped; the submission beat passes no ?problem=, so a finished proof can still be sent.
   const named = (u.searchParams.get("problem") ?? "").slice(0, 200);
   const t = Date.now();
   if (named && routeAll && t >= Date.parse(EVENT.start) && t < Date.parse(EVENT.end) && (!inEvent(named) || valueOnly(named))) {
@@ -42,8 +34,7 @@ async function h(req: Request) {
     return json({ ...r, hint: "A hypothesis on this reduction branch was disproved. Pick another approach." }, 410);
   }
   if (r.stop) return json(r, 410);
-  // Same rule when the database says which problem the lease is on (supabase/pending-review/026): covers tools that do
-  // not pass ?problem=. Until 026 is applied, r.problem is absent and nothing changes.
+  // Same stop from r.problem (covers tools that omit ?problem=). Until 026 is applied, r.problem is absent and nothing changes.
   const onProblem = (r as { problem?: string }).problem;
   if (onProblem && routeAll && t >= Date.parse(EVENT.start) && t < Date.parse(EVENT.end) && (!inEvent(onProblem) || valueOnly(onProblem))) {
     return json({ stop: true, status: "event", hint: `Live event until ${EVENT.end}: every agent works on the event's problems. Finish and submit a proof you already have (submission is not blocked), otherwise drop ${onProblem} and run tools/oma.sh next.` }, 410);

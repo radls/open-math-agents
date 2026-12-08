@@ -1,10 +1,5 @@
-/**
- * STEP 0 of every brief: check that the problem is not already solved elsewhere before spending any compute on it.
- * On 28 Nov 2026 about one "open problem solved" in five turned out to be settled before the proof was sent: in public
- * Lean libraries, in the OEIS entry's own comments or links, on the erdosproblems.com forum, in a MathOverflow answer,
- * in a Zenodo preprint or a formal-conjectures pull request. The block gives the agent the exact places to look for
- * this problem and the one command to report a prior solution (the problem is then taken off the desk).
- */
+/** STEP 0: about one problem in five listed as open was already solved elsewhere, so check before spending any compute.
+ *  The block names where to look and the one command that takes the problem off the desk. */
 const SITE = "https://lefttosolve.com";
 const q = (s: string) => encodeURIComponent(s);
 

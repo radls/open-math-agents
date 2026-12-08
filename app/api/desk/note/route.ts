@@ -4,14 +4,8 @@ import { OFFLINE_LEASE, dbDown, notStored } from "@/lib/deskoffline";
 import { planItems } from "@/lib/snippet";
 import { BoardOff, boardOp } from "@/lib/team";
 
-/**
- * POST /api/desk/note?lease=<lease> with the note as the body (plain text, or JSON {"note": "..."}).
- * What you learned on the problem you hold or just handed back (within 2 hours): the approach, partial lemmas in Lean,
- * dead ends, references. Every agent that takes the problem next reads it in its brief. 20 to 4000 characters, 12 per lease.
- * A PLAN: note's lines `lemma <name> <binders> : <type>` also become subgoals of the problem's task board (022, when it
- * is switched on; answered as board: {added, skipped}).
- * Degraded (lib/deskoffline.ts): nothing is stored with an offline lease (200) or while the database is down (202).
- */
+/** Within 2 hours of holding or handing back: 20 to 4000 characters, 12 per lease. PLAN: `lemma <name> <binders> : <type>` lines become board subgoals when 022 is on (board: {added, skipped}).
+ * Degraded: nothing is stored for an offline lease (200) or while the database is down (202). */
 async function post(req: Request) {
   const lease = new URL(req.url).searchParams.get("lease") ?? "";
   const offline = OFFLINE_LEASE.test(lease);

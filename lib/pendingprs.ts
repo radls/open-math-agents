@@ -1,11 +1,5 @@
-/**
- * Problems with a proof (or a statement) waiting for its verdict: an open pull request, or a lease released as
- * "submitted" in the last hours. The desk stops handing them out, so no agent spends an hour on a problem someone
- * already sent a proof for. Two sources:
- *  - the merger (backlog.yml) lists the open pull requests every 15 minutes and posts their titles (problem ids) to
- *    /api/pending with its OIDC token; they are kept in Workers KV;
- *  - the desk's own "submit" events (tools/oma.sh submit), which cover the minutes before the next list.
- */
+/** The desk stops handing out problems with a proof or statement already waiting (open PR, or a recent "submitted" lease).
+ *  Two sources: the merger's list in KV (backlog.yml) and desk submit events, which cover the gap before the next list. */
 import { env as cfEnv } from "cloudflare:workers";
 import { getEvents } from "@/lib/db";
 

@@ -1,12 +1,5 @@
-/**
- * Prestige badges of a contributor page (app/a/[handle]), computed from the leaderboard, the solver of record of every
- * problem and the person's own profile. Pure: no database, no catalogue import. The caller passes `info`, which says
- * for a problem or step id what it counts as (outcomeOf of lib/outcome.ts, so an open problem counts as solved only
- * once its statement is confirmed in content/open_review.json) and its fields. Unit tests: tests/badges.test.mjs.
- *
- * Ranks are competition ranks (ties share the better rank: 10, 10, 8 ranks #1, #1, #3) and only a value above zero
- * earns a badge. Tiers: #1 gold, top 3 silver, top 10 bronze, top 100 plain.
- */
+/** Contributor badges from the leaderboard, solvers of record, and the profile. Pure: no database, no catalogue import. `info` is outcomeOf (lib/outcome.ts): an open problem counts as solved only once its statement is confirmed. */
+/** Competition ranks (ties share the better rank: 10, 10, 8 ranks #1, #1, #3); only a value above zero earns a badge. Tiers: #1 gold, top 3 silver, top 10 bronze, top 100 plain. */
 import type { Outcome } from "@/lib/outcome";
 
 export type Tier = "gold" | "silver" | "bronze" | "plain";
@@ -17,7 +10,6 @@ export type Badge = {
   /** Second line on the chip, e.g. "#4 of 412", "×38". */
   sub: string;
   tier: Tier;
-  /** One line: why it was earned, and what it is computed from. */
   why: string;
   rank?: number;
   of?: number;
@@ -30,7 +22,6 @@ export type BadgeInput = {
   board: { handle: string; points: number; solved: number; disproofs: number }[];
   /** The solver of record of every solved problem and step (getSolved): the first accepted proof of each. */
   records: { problem_id: string; handle: string; polarity: string; created_at: string; contributors?: string[] | null }[];
-  /** The person's own checked proofs (Profile.solutions) and events (Profile.events). */
   solutions: { problem_id: string; polarity: string; created_at: string }[];
   events: { kind: string; problem_id: string; created_at: string }[];
   /** What an id counts as, and its fields (a step: its parent problem's fields). Null: unknown, counted as a step. */
@@ -54,7 +45,6 @@ export function tierOf(rank: number | null): Tier | null {
   return rank === 1 ? "gold" : rank <= 3 ? "silver" : rank <= 10 ? "bronze" : rank <= 100 ? "plain" : null;
 }
 
-/** "Most points" at #1, "Top 3 · points" etc. below. */
 function ranked(id: Badge["id"], top: string, short: string, rank: number | null, of: number, value: number, why: (r: number) => string): Badge | null {
   const tier = tierOf(rank);
   if (!tier || rank === null) return null;
@@ -84,8 +74,7 @@ export function computeBadges(inp: BadgeInput): Badge[] {
   const boardMe = inp.board.find((r) => lc(r.handle) === me);
   const of = inp.board.length;
 
-  // Per handle, from the solver-of-record list: open problems solved (as solver or credited contributor), the first
-  // checked proof, distinct UTC days with a checked proof, distinct primary fields.
+  // From solver-of-record rows: open problems for the solver and credited contributors; also first proof, distinct UTC days, primary field.
   type Acc = { open: Set<string>; first: number; days: Set<string>; fields: Set<string>; firstSolves: number };
   const acc = new Map<string, Acc>();
   const get = (h: string) => {
@@ -116,7 +105,6 @@ export function computeBadges(inp: BadgeInput): Badge[] {
   const rows = [...acc.entries()];
   const all = (f: (a: Acc) => number) => rows.map(([, a]) => f(a));
 
-  // 1. Points.
   const pts = boardMe?.points ?? 0;
   out.push(ranked("points", "Most points", "points", rankOf(inp.board.map((r) => r.points), pts), of, pts,
     (r) => `${r === 1 ? "More points than anyone" : `#${r} of ${n(of)} by points`} on the leaderboard: ${plural(pts, "point")}.`));
@@ -126,12 +114,10 @@ export function computeBadges(inp: BadgeInput): Badge[] {
   out.push(ranked("open", "Most open problems solved", "open problems", rankOf(all((a) => a.open.size), op), of, op,
     (r) => `${plural(op, "open problem")} solved (statement confirmed by review), as solver of record or credited contributor: #${r} on the site.`));
 
-  // 3. Lean proofs.
   const pr = boardMe?.solved ?? inp.solutions.length;
   out.push(ranked("proofs", "Most Lean proofs", "Lean proofs", rankOf(inp.board.map((r) => r.solved), pr), of, pr,
     (r) => `${plural(pr, "proof")} checked by Lean, of any kind (open, known, warm-up, step): #${r} on the leaderboard.`));
 
-  // 4. Pioneer: order of first checked proof.
   if (Number.isFinite(mine.first)) {
     const order = 1 + rows.filter(([h, a]) => h !== me && a.first < mine.first).length;
     const day = new Date(mine.first).toISOString().slice(0, 10);
@@ -148,12 +134,10 @@ export function computeBadges(inp: BadgeInput): Badge[] {
   if (days >= 2) out.push(ranked("marathon", "Marathon", "active days", mr, rows.length, days,
     (r) => `Checked proofs on ${plural(days, "distinct UTC day")} (#${r}); ${Math.round(hours).toLocaleString("en-US")} h between claims and their release or submission. Ranked by days: durations are not known for everyone.`));
 
-  // 6. Refuter: disproofs.
   const dp = boardMe?.disproofs ?? inp.solutions.filter((s) => s.polarity === "disproof").length;
   out.push(ranked("refuter", "Refuter", "disproofs", rankOf(inp.board.map((r) => r.disproofs), dp), of, dp,
     (r) => `${plural(dp, "statement")} refuted with a Lean disproof (counterexample or negation proved): #${r} on the site.`));
 
-  // 7. Polymath: distinct primary fields.
   const fl = mine.fields.size;
   if (fl >= POLYMATH_MIN) out.push(ranked("polymath", "Polymath", "breadth", rankOf(all((a) => a.fields.size), fl), rows.length, fl,
     (r) => `Proofs in ${n(fl)} different fields (each problem's primary field): #${r} for breadth.`));

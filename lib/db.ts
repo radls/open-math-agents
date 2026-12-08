@@ -5,31 +5,20 @@ import * as cfWorkers from "cloudflare:workers";
 import type { Mate, TeamNote } from "@/lib/collab";
 import { joinFlight, type Flight } from "@/lib/edgecache";
 
-/** Coordination desk client. Every call goes through one Postgres function, oma_api, which checks
- * OMA_DB_SECRET server-side (see supabase/migrations/002_api_gate.sql). The Supabase key only
- * opens PostgREST; without the secret it can do nothing.
- * Without env vars the desk is "offline": catalogue and search work, live counts read as zero. */
+/** Every call goes through oma_api, which checks OMA_DB_SECRET server-side (supabase/migrations/002_api_gate.sql): the Supabase key only opens PostgREST and can do nothing without the secret.
+ * Without env vars the desk is offline: catalogue and search work, live counts read as zero. */
 const URL_ = process.env.SUPABASE_URL;
 const KEY = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
 const SECRET = process.env.OMA_DB_SECRET;
 
 export const deskOnline = Boolean(URL_ && KEY && SECRET);
 
-// Circuit breaker: after a timeout or a 5xx, this Worker instance stops calling the database for a while, so an
-// overloaded database gets room to recover instead of a pile of waiting requests, and pages answer at once (cached or
-// empty values). Two of them: failed reads (pages refresh with a 1 s budget, and have a last good value to fall back
-// on) pause reads for 30 s or more but not the agents' writes; failed writes pause both, writes for 30 s or more.
-// The state is also shared with every other instance of the data centre (a marker in its Cache API), so one failure
-// pauses the whole data centre instead of costing each of its instances its own timed-out call.
-// During a long outage the pauses grow (30 s, 1, 2, 4 min, then 5 min) and only one call per data centre probes the
-// database when a pause ends; the others fail at once instead of each waiting for its own timeout (that waiting made
-// 1 to 10% of requests take 8 s while the database was down).
+// Circuit breaker: a timeout or a 5xx stops calls so an overloaded database can recover and pages answer at once (cached or empty). Failed reads pause reads only (pages have a last-good fallback), not writes; failed writes pause both.
+// The pause is shared via a Cache API marker, so one failure pauses the whole data centre. Pauses grow (30 s, 1, 2, 4, then 5 min); one probe per data centre when a pause ends, and the others fail at once (each waiting out its timeout made 1 to 10% of requests take 8 s while the database was down).
 let readsDownUntil = 0;
 let writesDownUntil = 0;
 let failStreak = 0;
-// One slow call is not an outage: the breaker opens only after TRIP_FAILS failures within TRIP_WINDOW_MS in this
-// instance (29 Nov: a single read over its 1 s budget paused every agent call of the data centre for 2 minutes, which
-// agents and sponsors saw as the site going down and coming back several times an hour).
+// One slow call is not an outage: the breaker opens only after TRIP_FAILS failures within TRIP_WINDOW_MS in this instance.
 const TRIP_FAILS = 3;
 const TRIP_WINDOW_MS = 30_000;
 let recentFails: number[] = [];
@@ -117,12 +106,8 @@ async function rpc<T>(fn: string, args: Record<string, unknown>, timeoutMs = 400
 }
 
 async function rpcOnce<T>(fn: string, args: Record<string, unknown>, timeoutMs: number): Promise<T> {
-  // Never let a slow database hang the site: page reads give up after 1 s (and fall back to the last good value),
-  // background refreshes after 3 s, writes after 8 s.
-  // No `cache: "no-store"` here: a POST is never cached anyway, and vinext's fetch treats a no-store fetch made while a
-  // page renders as a dynamic API. Its background re-render of a cached page (ISR) then threw "Page changed from static
-  // to dynamic at runtime" whenever a desk read had to ask the database, and vinext kept serving the previous copy:
-  // the home page's counters (and problem pages) froze for as long as the isolate lived.
+  // Page reads give up after 1 s (last good value), background refreshes after 3 s, writes after 8 s, so a slow database cannot hang the site.
+  // No `cache: "no-store"`: a POST is never cached, and vinext treats no-store during render as dynamic. ISR then throws "Page changed from static to dynamic at runtime" and keeps the previous copy, so counters freeze for the life of the isolate.
   const res = await fetch(`${URL_}/rest/v1/rpc/oma_api`, {
     method: "POST",
     headers: { apikey: KEY!, "Content-Type": "application/json" },
@@ -136,11 +121,7 @@ async function rpcOnce<T>(fn: string, args: Record<string, unknown>, timeoutMs: 
   return (await res.json()) as T;
 }
 
-/**
- * Reads with a time-to-live are shared, so traffic does not turn into database calls: first this Worker instance's
- * memory, then Cloudflare's cache in this data centre (shared by every instance there, free), and only then
- * Supabase. Concurrent identical reads wait for one call. Writes (claims, beats, verdicts) are never cached.
- */
+/** TTL reads are shared (this instance's memory, then this data centre's Cache API, free and shared by every instance there, then Supabase) so traffic is not database calls. Concurrent identical reads wait for one call; writes are never cached. */
 const MEM = new Map<string, { at: number; value: unknown }>();
 const INFLIGHT = new Map<string, Flight>();
 const CACHE_ORIGIN = (process.env.SITE_URL ?? process.env.NEXT_PUBLIC_SITE_URL ?? "https://lefttosolve.com").replace(/\/$/, "");
@@ -152,11 +133,9 @@ function edgeCache(): Cache | null {
   }
 }
 
-// Reads shared by every page (no per-problem or per-person argument): also kept in Workers KV, one copy for the whole
-// network, so Supabase answers them about once per time-to-live worldwide instead of once per data centre.
+// Reads with no per-problem or per-person argument also live in Workers KV, one network-wide copy, so Supabase answers them about once per TTL worldwide instead of once per data centre.
 const GLOBAL_FNS = new Set(["stats", "live", "active_ids", "steps", "solved", "leaderboard", "leaderboard2", "calendar", "graveyard"]);
-// The site-wide event lists (/live, /feed, the desk's pending submissions) are shared too; one problem's history and
-// the feed's older pages (before=) stay per data centre, and so does a kind nobody writes (no KV key per typo).
+// Site-wide event lists (/live, /feed, the desk's pending submissions) are shared too; one problem's history and older feed pages (before=) stay per data centre, as does a kind nobody writes (no KV key per typo).
 const EVENT_KINDS = new Set(["claim", "release", "submit", "accepted", "rejected", "fault", "note", "reduced", "formalized", "shorter"]);
 const isGlobal = (fn: string, args: Record<string, unknown>) =>
   (GLOBAL_FNS.has(fn) && !("parent" in args)) ||
@@ -170,9 +149,7 @@ function kv(): KV | null {
   }
 }
 
-/** Problems an agent reported as already solved elsewhere ("SOLVED ELSEWHERE: <url>" notes, tools/oma.sh
- * solved-elsewhere). The desk stops handing them out at once; a review then moves each one to
- * data/settled_elsewhere/ (settled) or clears it (not settled). Kept in KV: { id: { url, at, by } }. */
+/** Agent reports of problems solved elsewhere ("SOLVED ELSEWHERE: <url>" notes, tools/oma.sh solved-elsewhere): the desk stops handing them out at once; review moves each to data/settled_elsewhere/ (settled) or clears it. KV: { id: { url, at, by } }. */
 const ELSEWHERE_KEY = "solved_elsewhere_reports";
 export type ElsewhereReport = { url: string; at: string; by?: string };
 let ELSEWHERE: { at: number; value: Record<string, ElsewhereReport> } | null = null;
@@ -207,8 +184,7 @@ function waitUntilFn(): ((p: Promise<unknown>) => void) | null {
 type Entry<T> = { at: number; value: T };
 /** Keys this instance is refreshing in the background (the others keep serving the last value meanwhile). */
 const REFRESHING = new Set<string>();
-/** When the database computed the value a cached read returned last (ms): the ledger merge (lib/ledgercore.ts
- * mergeBoard) compares the leaderboard's age with the solved list's. */
+/** When the database computed the cached value last (ms): mergeBoard (lib/ledgercore.ts) compares the leaderboard's age with the solved list's. */
 const READ_AT = new Map<string, number>();
 function seen<T>(key: string, e: Entry<T>): T {
   if (READ_AT.size > 2000) READ_AT.clear();
@@ -264,8 +240,7 @@ async function api<T>(fn: string, args: Record<string, unknown> = {}, revalidate
         }
       }
     }
-    // Global copy (KV). Fresh: use it. A little stale: most callers still use it and only ~15% refresh it, so the
-    // data centres that notice at the same moment do not all call the database.
+    // Global KV copy. Fresh: use it. A little stale: most callers still use it and only ~15% refresh, so data centres that notice at once do not all call the database.
     const store = isGlobal(fn, args) ? kv() : null;
     let kvStale: { at: number; value: T } | null = null;
     if (store) {
@@ -294,8 +269,7 @@ async function api<T>(fn: string, args: Record<string, unknown> = {}, revalidate
       }
       return stale;
     };
-    // Stale-while-revalidate: a value at most three time-to-lives old is served at once and refreshed after the
-    // response (one refresh per key per instance), so a page never waits on the database when it has a recent value.
+    // Stale-while-revalidate: a value at most three TTLs old is served at once and refreshed after the response (one refresh per key per instance), so a page with a recent value never waits on the database.
     const later = waitUntilFn();
     if (later) {
       const last = await lastValue();
@@ -332,8 +306,7 @@ export type Stats = {
 
 const EMPTY: Stats = { liveAgents: 0, liveProblems: 0, top: [], solved: [], solvedToday: 0, claimsToday: 0, contributors: 0 };
 
-/** The counters of the home page, the board and the programs (one read, shared, so they always agree): 60 s, and the
- * global KV copy makes that about one database call a minute worldwide (the database caches it 20 s itself). */
+/** Counters for the home page, the board and the programs (one shared read, so they always agree): 60 s, about one database call a minute worldwide via KV (the database caches it 20 s itself). */
 async function statsDb(): Promise<Stats> {
   if (!deskOnline) return EMPTY;
   try {
@@ -360,8 +333,7 @@ export type Event = { id: number; kind: string; problem_id: string; handle: stri
 export async function getEvents(limit = 60, problem?: string, kind?: string, before?: number): Promise<Event[]> {
   if (!deskOnline) return [];
   try {
-    // One problem's history is read once with 60 entries and cut here, so its page (20) and its agent.txt (60) share
-    // one cached read instead of two.
+    // One problem's history is read once as 60 entries and cut here, so its page (20) and its agent.txt (60) share one cached read instead of two.
     if (problem && limit <= 60) {
       const all = await api<Event[]>("events", { limit: 60, problem, ...(kind ? { kind } : {}), ...(before ? { before } : {}) }, 180);
       return all.slice(0, limit);
@@ -464,20 +436,18 @@ export type Day = { day: string; claims: number; released: number; submitted: nu
 export const getCalendar = (days = 90) => safe<Day[]>("calendar", { days }, [], days <= 1 ? 120 : 600);
 
 export type Step = { id: string; reduction: string; parent: string; k: number; statement: string; module: string; points: number; created_at: string; solved: boolean; refuted?: boolean; blocked?: boolean; reduction_pr: string; reduction_by: string };
-/** Steps of accepted reductions. Pages: 60 s cache. The desk (fresh=true): 15 s; a step solved meanwhile is refused at claim time (already_solved). */
+/** Steps of accepted reductions. Pages cache 600 s; the desk (fresh=true) uses 60 s so a step solved meanwhile is refused at claim time (already_solved). */
 export async function getSteps(parent?: string, fresh = false): Promise<Step[]> {
   const ttl = fresh ? 60 : 600;
   if (parent) {
-    // The shared list of every step (one KV copy worldwide) says whether anything hangs under this id: most problems
-    // have no steps, and their pages then skip the per-problem read. An empty or failed list decides nothing.
+    // The shared list of every step (one KV copy worldwide) says whether anything hangs under this id; most problems have none, so their pages skip the per-problem read. An empty or failed list decides nothing.
     const all = await safe<Step[]>("steps", {}, [], ttl);
     if (all.length > 0 && !all.some((s) => s.id === parent || s.parent === parent)) return [];
   }
   return safe<Step[]>("steps", parent ? { parent } : {}, [], ttl);
 }
 
-/** The same read with no cache and no fallback: throws DeskUnavailable when the database cannot answer. For the
- * verdict route, which must never mistake a failed read for "this step does not exist" (that refused merged work). */
+/** Same read, no cache and no fallback: throws DeskUnavailable when the database cannot answer. The verdict route must not treat a failed read as "this step does not exist" (that refused merged work). */
 export const getStepsStrict = async (parent: string) => {
   if (!deskOnline) throw new DeskUnavailable();
   return rpc<Step[]>("steps", { parent }, 4000, "read");
@@ -502,8 +472,7 @@ export async function getContributionsOrNull(problem: string): Promise<Contribut
 }
 
 
-/** Ids of every problem or step that has any history (taken, sent, proved...): a small list, refreshed once a minute.
- * Pages of problems not in it skip the per-problem history query entirely. */
+/** Ids of every problem or step with any history: a small list, refreshed once a minute. Pages of problems not in it skip the per-problem history query. */
 async function activeIdsDb(): Promise<Set<string>> {
   if (!deskOnline) return new Set();
   try {
@@ -520,11 +489,8 @@ export async function getProblemEvents(limit: number, problem: string): Promise<
   return active.has(problem) ? getEvents(limit, problem) : [];
 }
 
-// Credits: what the database recorded, completed with the credit ledger (lib/ledger.ts), the record of every pull
-// request merged on GitHub. A lost credit call or a database outage no longer drops anyone's points: the leaderboard,
-// the solved list, profiles and the stats answer from the ledger where the database has nothing. The database's row
-// wins wherever it has the pull request. The ledger module (and the catalogue it needs) is loaded on first use only, so
-// the desk's hot routes that never show credits (heartbeats) do not load it.
+// What the database recorded, completed from the GitHub credit ledger (lib/ledger.ts). A lost credit call or an outage must not drop points: leaderboard, solved list, profiles and stats use the ledger where the database has nothing, and the database's row wins when it has the pull request.
+// The ledger (and the catalogue it needs) loads on first use only, so hot routes that never show credits (heartbeats) do not load it.
 type LedgerMod = typeof import("@/lib/ledger");
 type LedgerBase = { L: LedgerMod; world: import("@/lib/ledgercore").World; solved: Solved[]; solvedAt: number | undefined; extra: import("@/lib/ledgercore").Credit[] };
 let BASE: { at: number; value: LedgerBase } | null = null;
@@ -550,8 +516,7 @@ async function ledgerBase(): Promise<LedgerBase | null> {
 }
 
 const MERGED = new Map<string, { at: number; value: unknown }>();
-/** A database read merged with the ledger, computed at most every 30 s per isolate; the database's answer as it is
- * when the ledger cannot be read. */
+/** A database read merged with the ledger, at most every 30 s per isolate; the database's own answer when the ledger cannot be read. */
 async function withLedger<T>(key: string, raw: () => Promise<T>, merge: (v: T, b: LedgerBase) => T): Promise<T> {
   const m = MERGED.get(key);
   if (m && Date.now() - m.at < MERGE_TTL) return m.value as T;
@@ -587,6 +552,5 @@ export async function getSolution(id: string): Promise<Solved | null> {
   return (await getSolved()).find((s) => s.problem_id === id) ?? null;
 }
 
-/** The desk's own calls, for lib/team.ts (the team board of supabase/pending-review/022_swarm.sql): the cached read or
- * plain call (api), and one uncached call with its own timeout (rpc). */
+/** The desk's own calls, for lib/team.ts (the team board of supabase/pending-review/022_swarm.sql): the cached read or plain call (api), and one uncached call with its own timeout (rpc). */
 export { api as deskCall, rpc as deskRpc };

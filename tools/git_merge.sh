@@ -1,21 +1,10 @@
 #!/usr/bin/env bash
-# Merge an accepted pull request with git, when GitHub's merge API refuses this workflow's token ("Resource not
-# accessible by integration": #7514, #7562, #7031, ... were accepted on 27 November and never merged).
-# Called by tools/verdict_one.sh after every one of its checks passed (one-file rule from the merge ref, head pinned,
-# trusted re-lint, shortest-proof rule); trusted: it never runs pull request code. Each merge is one commit on top of
-# main whose tree is main's plus exactly the checked file (the blob at HEAD_SHA), with the pull request's head as second
-# parent, so GitHub marks the pull request merged (its head becomes part of main); the commit is checked to change that
-# one path and nothing else, and the duplicate and shortest-proof rules are applied again against main as it is at push
-# time. Pushes never force (a moved main means start again).
-# Group commit (v2): the merger's slots no longer push one by one. Each slot leaves its request in a spool and waits for
-# the main lock; whoever takes the lock first fetches main once, builds one merge commit per waiting request on top of
-# the previous one (same checks for each, against the tip of the chain), pushes the chain once and writes every slot its
-# result. One push for many merges: the push is no longer the ceiling, and main gets far fewer pushes (each push also
-# starts the workflows that run on pushes to main). A request whose objects cannot be fetched, or a chain that GitHub
-# refuses for any reason other than a moved main, goes back to the slot, which merges alone as before.
-# If GitHub refuses a two-parent push (a token that may not add the head's history), the same tree goes in as a
-# single-parent commit and the pull request is closed with a pointer to it (one-by-one path only).
-# Prints the new commit on success. Exit 2: not merged for a rule (already on main, not shorter), 1: failure.
+# Merge an accepted pull request with git when GitHub's merge API refuses this workflow's token ("Resource not accessible by integration").
+# Called by tools/verdict_one.sh after its checks passed (one-file rule from the merge ref, head pinned, trusted re-lint, shortest-proof rule). Trusted: never runs pull request code.
+# Each merge is one commit on main whose tree is main plus exactly the checked file (the blob at HEAD_SHA), with the pull request's head as second parent so GitHub marks it merged. The commit must change that one path and nothing else; duplicate and shortest-proof rules run again against main at push time. Pushes never force (a moved main means start again).
+# Slots leave requests in a spool and wait for the main lock. Whoever takes it fetches main once, builds one merge commit per waiting request on the previous tip (same checks, against the chain tip), pushes once and writes each slot its result. One push starts the workflows on main once. A request whose objects cannot be fetched, or a chain GitHub refuses for any reason other than a moved main, goes back to the slot, which merges alone.
+# If GitHub refuses a two-parent push (a token that may not add the head's history), the same tree goes in as a single-parent commit and the pull request is closed with a pointer to it (one-by-one path only).
+# Prints the new commit on success. Exit 2: not merged for a rule (already on main, not shorter); 1: failure.
 # Needs: REPO PR HEAD_SHA FPATH MODE (new|replace) TITLE; base/ (a checkout of main whose credentials can push).
 set -uo pipefail
 G="git -C base"
@@ -23,9 +12,7 @@ fail() { echo "$1" >&2; exit "${2:-1}"; }
 [[ "$PR" =~ ^[0-9]+$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "bad arguments"
 [[ "$MODE" = new || "$MODE" = replace ]] || fail "bad mode"
 printf '%s' "$FPATH" | grep -Eq "^(proofs|reductions|statements)/[A-Za-z0-9_.'-]+\.lean$" || fail "bad path"
-# the head may not have moved since the check
-# The optional narrow advertisement still reads the live remote. Only a complete
-# positive reply can replace ls-remote. Shadow mode always uses the ordinary read.
+# The checked head must still be current. The optional narrow advertisement still reads the live remote; only a complete positive reply can replace ls-remote. Shadow mode always uses the ordinary read.
 verify_current_head() {
   local policy="${GITHUB_WORKSPACE:-}/base/.github/merger-head-reads"
   local slot="${PWD##*/work_}" mode limit expiry extra start matched=no current
@@ -63,7 +50,7 @@ exec 8> /tmp/oma-git-merge-main.lock
 # as a missing permission also says "[remote rejected] ... main" and retrying it ten times changes nothing.
 RACE="fetch first|non-fast-forward|failed to update ref|cannot lock|incorrect old value"
 
-# The one-by-one merge (v1), used when the group commit hands a request back.
+# One-by-one merge, used when the group commit hands a request back.
 merge_alone() {
   local TRY C OUT MAIN CHANGES TREE RES
   for TRY in 1 2 3 4 5 6 7 8 9 10; do
@@ -99,7 +86,6 @@ merge_alone() {
 }
 [ -n "${OMA_MERGE_ALONE:-}" ] && merge_alone
 
-# --- group commit ---
 Q=/tmp/oma-merge-spool; mkdir -p "$Q/req" "$Q/res"
 RID="$(date +%s%N).$PR.$$"
 # The leader takes this head from this slot's own repository (a local fetch, a fraction of a second) instead of
@@ -154,8 +140,7 @@ build_group() {
   done
 }
 
-# Waiting workers hold their private Git objects until they receive a result.
-# The temporary reader gets the objects by hash and reconfirms every live head.
+# Waiting workers hold their private Git objects until they receive a result. The temporary reader gets the objects by hash and reconfirms every live head.
 # Only this builder and its push may read the workers' object directories.
 build_from_slots() {
   local stage head ref pair
@@ -195,9 +180,8 @@ transport_retry_mode() {
   printf '%s\n' "$mode"
 }
 
-# The private slot stays a complete repository. Only this disposable group
-# repository may fetch filtered objects. The group's verified receipts and the
-# ordinary non-forced push share one writer lock on either path.
+# The private slot stays a complete repository. Only this disposable group repository may fetch filtered objects.
+# The group's verified receipts and the ordinary non-forced push share one writer lock on either path.
 try_filtered_group() {
   local policy="${GITHUB_WORKSPACE:-}/base/.github/merger-filtered-groups"
   local slot="${PWD##*/work_}" mode limit until slot_limit extra r pr head path change pid title src blob source_slot
@@ -298,9 +282,7 @@ prepare_group() {
     HEADS+=("refs/pull/$P/head"); LOCAL+=("$P"$'\t'"${SRC:--}")
   done
   if ! fetch_small_group; then
-    # One or two missing heads: take them from the requesting slots' repositories (local, under a second each). More:
-    # one batched fetch from GitHub with main below (one round trip, a few seconds), since each local fetch packs out
-    # of a 400 MB repository and they run one after another (measured: ~1 s per head, 10-21 s per chain).
+    # One or two missing heads come from the requesting slots (local, under a second each). More: one batched fetch from GitHub with main (one round trip), because each local fetch packs a ~400 MB repository in series (~1 s per head, 10-21 s per chain).
     if [ "${#LOCAL[@]}" -le 2 ]; then
       HEADS=()
       for L in "${LOCAL[@]}"; do
@@ -325,9 +307,8 @@ log_individual_fallback() {
     "$(date -u +%H:%M:%S)" "$1" "${#REQS[@]}" "$slot" "$BUILDER" "$2" >> "$log" || :
 }
 
-# The filtered checkout owns the verified merge commits and changed trees. Fetch
-# their existing parents into the ordinary checkout and copy only the new Git
-# objects across. The retry can then send the exact same tip from a full store.
+# The filtered checkout owns the verified merge commits and changed trees. Fetch their existing parents into the ordinary checkout and copy only the new Git objects across.
+# The retry can then send the exact same tip from a full store.
 prepare_complete_push() (
   set -o pipefail
   local free
@@ -339,8 +320,7 @@ prepare_complete_push() (
     timeout 15 $G index-pack --stdin >/dev/null
 )
 
-# A transport failure can arrive before or after the receiver updates main.
-# Under the writer lock, confirm this exact chain or retry that same chain once.
+# A transport failure can arrive before or after the receiver updates main. Under the writer lock, confirm this exact chain or retry that same chain once.
 # A different main or submitted head always takes the usual fallback.
 recover_group_transport() {
   local slot="${PWD##*/work_}" mode request pr head rest lookup live
@@ -394,9 +374,7 @@ lead() {
       REQS+=("$R")
     done
     [ "${#REQS[@]}" -gt 0 ] || return 0
-    # Push spacing (29 Nov): ~3,200 merge commits in two hours swamped GitHub's event pipeline for this repository
-    # (no push-triggered workflow ran, dispatches answered 502). At most one group push every PUSH_GAP seconds; the
-    # requests that arrive meanwhile join the same chain. base/.github/merger-push-gap overrides it (0 disables).
+    # At most one group push every PUSH_GAP seconds (base/.github/merger-push-gap overrides; 0 disables): a burst of merge pushes swamped GitHub's event pipeline (push workflows did not run, dispatches answered 502). Requests that arrive meanwhile join the same chain.
     if [ "$TRY" = 1 ]; then
       local gap last wait_s
       gap=$(tr -cd '0-9' < base/.github/merger-push-gap 2>/dev/null); gap=${gap:-${OMA_PUSH_GAP:-60}}

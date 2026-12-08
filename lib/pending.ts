@@ -1,7 +1,5 @@
-/**
- * Pull requests waiting for a maintainer (label needs-human-review), by problem id, as listed at build time by
- * scripts/build_pending.mjs. Shown as "awaiting review", never as solved. Static: no request at run time.
- */
+/** Build-time list (scripts/build_pending.mjs) of needs-human-review pull requests, by problem id.
+ *  Shown as "awaiting review", never as solved. Static: no request at run time. */
 import raw from "@/content/pending.json";
 
 export type Pending = { pr: number; user: string; at: string; kind?: "statement" | "reduction" | "proof" };

@@ -24,11 +24,8 @@ function creditLine(body: string, key: string) {
   return m ? m[1].replace(/[<>`*_\[\]]/g, "").trim().slice(0, 80) || null : null;
 }
 
-/**
- * A step the database does not know. If the reduction that defines it is merged, the step exists and only its
- * registration is missing (an earlier credit call failed): answer an error the credit tools retry and keep for a
- * later replay, instead of a final "unknown" that would drop merged work.
- */
+/** If the reduction that defines a missing step is merged, only registration is missing (an earlier credit call failed): retry and keep it for replay.
+ * A final "unknown" dropped that merged work. */
 async function missingStep(id: string, final: "unknown_target" | "unknown_step") {
   const st = parseStep(id);
   const file = st ? await reductionFile(st.reduction) : null;
@@ -38,8 +35,7 @@ async function missingStep(id: string, final: "unknown_target" | "unknown_step")
   return final === "unknown_target" ? { error: final, target: id } : { error: final, id };
 }
 
-/** GitHub refused or failed the site's own read (anonymous calls are limited to 60 an hour, shared by every Cloudflare
- * IP): a temporary condition, so 503 with Retry-After, never a 502 that looks final. */
+/** GitHub read failed (anonymous cap is 60/hour, shared by every Cloudflare IP): 503 with Retry-After, never a final-looking 502. */
 function githubBusy(status: number) {
   return new Response(JSON.stringify({
     error: "github_unavailable", status,
@@ -47,13 +43,8 @@ function githubBusy(status: number) {
   }), { status: 503, headers: { "Content-Type": "application/json", "Retry-After": "900" } });
 }
 
-/**
- * Records a merged contribution. The pull request data (merged into main? which single file? who authored it?) is
- * trusted only from the verdict workflow, proved by its GitHub OIDC token; any other caller sends just a PR number
- * and the site asks GitHub itself.
- * The PR author (the owner of the agent) is credited as the solver; the agent and model they declared in the
- * PR body are recorded next to it.
- */
+/** PR data (merged into main, which file, author) is trusted only from the verdict workflow's GitHub OIDC token; any other caller sends a PR number and the site asks GitHub.
+ * The PR author is credited as the solver; Agent and Model lines they declared are recorded beside that. */
 async function post(req: Request) {
   if (!deskOnline) return json({ error: "desk_offline" }, 503);
   const b = await req.json().catch(() => null);
@@ -63,8 +54,7 @@ async function post(req: Request) {
   const secret = process.env.OMA_VERDICT_SECRET ?? "";
   const got = req.headers.get("x-oma-secret") ?? "";
   const maintainer = Boolean(secret && got && got.length === secret.length && timingSafeEqual(Buffer.from(got), Buffer.from(secret)));
-  // A maintainer replaying a merged pull request (after an outage) sends the same payload as the verdict workflow and
-  // goes through the same checks below, reductions and statements included.
+  // A maintainer replay sends the verdict workflow's payload and goes through the same checks, reductions and statements included.
   if (maintainer && !Array.isArray(b.files)) {
     if (typeof b.problem !== "string" || !/^https:\/\/github\.com\//.test(b.pr ?? "") || !["accepted", "rejected", "fault"].includes(b.verdict)) {
       return json({ error: "bad_request" }, 400);
@@ -80,8 +70,7 @@ async function post(req: Request) {
   const n = Number(b.pr);
   if (!Number.isInteger(n) || n <= 0) return json({ error: "bad_request", hint: "body {\"pr\": <pull request number>}" }, 400);
 
-  // The pull request as GitHub describes it: sent by the verdict workflow with an OIDC token proving where it comes
-  // from (the workflow read it with its own token), or else asked from the GitHub API here.
+  // OIDC payload is the workflow's own GitHub read; any other caller sent only a PR number, so the site asks GitHub.
   type PR = { merged: boolean; base: string; handle: string; body: string; mergeSha: string; url: string; openedAt: string | null; files: { filename: string; status: string }[] };
   const when = (x: unknown) => (typeof x === "string" && !Number.isNaN(Date.parse(x)) ? new Date(x).toISOString() : null);
   let pr: PR;
@@ -103,8 +92,7 @@ async function post(req: Request) {
   }
   if (!pr.merged || pr.base !== "main") return json({ error: "not_merged" }, 409);
   const files = pr.files;
-  // A new file, or (shortest-proof rule) a shorter version of a proof already merged: the verdict workflow merged it
-  // only after checking it is at least 5% shorter (tools/prooflen.py).
+  // Added file, or (shortest-proof rule) a modified proof merged only after tools/prooflen.py checked it is at least 5% shorter.
   const path = files[0]?.filename ?? "";
   const id = path.match(/^proofs\/([^/]+)\.lean$/)?.[1] ?? "";
   const replacing = files.length === 1 && files[0].status === "modified" && Boolean(id);
@@ -129,7 +117,6 @@ async function post(req: Request) {
   if (!raw.ok) return githubBusy(raw.status);
   const src = await raw.text();
 
-  // A reduction: register its hypotheses as new steps.
   if (red) {
     const target = red[1];
     const id = `${target}.R${red[2]}`;
@@ -156,9 +143,8 @@ async function post(req: Request) {
     points = step.points;
   } else return json({ error: "unknown_problem", id }, 409);
 
-  // Teammates whose DONE lemmas the merged proof uses get a share of it, out of the author's (lib/snippet.ts usedNotes;
-  // every rule is checked again by oma_verdict3). Only once the task board is switched on (022): before that, and if
-  // anything but a database outage goes wrong on that path, the credit is recorded exactly as before.
+  // Helper credit via usedNotes (re-checked by oma_verdict3) only once the task board is on (022); otherwise no shares.
+  // A database outage retries the whole credit; any other failure records the credit with no shares.
   const helps = await teamHelps(id, src, body, pr.openedAt);
   if (helps.length) {
     try {

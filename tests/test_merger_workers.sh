@@ -72,9 +72,8 @@ rem_value=13995; sample 14000; [[ $(cat slots_cap) = 12 ]]
   # the grant requires a real observation of a fully occupied baseline.
   echo 2 > busy; sample 13352; [[ $(cat slots_cap) = 32 ]]
   echo 32 > busy; sample 13352; [[ $(cat slots_cap) = 48 ]]
-  # Reused checkouts can fill the runner while the API budget stays healthy.
-  # A low or unreadable disk gauge revokes the live grant. Rate limits can
-  # still reduce ordinary capacity during the same shortage.
+  # Reused checkouts can fill the runner while the API budget stays healthy. A low or unreadable disk gauge revokes the live grant.
+  # Rate limits can still reduce ordinary capacity during the same shortage.
   df() { printf 'heading\nvolume 1 2 %s 4 /\n' "$FREE"; }
   FREE=$(( SZ + 3071 )); sample 13352
   [[ $(cat slots_cap) = 32 && ! -e extra_slots_until ]]
@@ -180,10 +179,8 @@ rm "$ROOT/base/.github/merger-budget-windows" "$OMA_TOKEN_FILE"
   echo "use $expiry" > "$ROOT/base/.github/merger-budget-windows"
   observe 30 5020 32
 )
-# When GraphQL is entirely unused its reset may track the wall clock.
-# A positive REST decrement on the same credential and REST reset is still
-# required. A used GraphQL bucket, a new REST bucket, or missing fields
-# cannot borrow the history of the idle bucket.
+# When GraphQL is entirely unused its reset may track the wall clock. A positive REST decrement on the same credential and REST reset is still required.
+# A used GraphQL bucket, a new REST bucket, or missing fields cannot borrow the history of the idle bucket.
 (
   ROOT="$ROOT/idle"; mkdir -p "$ROOT/base/.github"; touch "$ROOT/queue.tsv" "$ROOT/verdicts.log"
   cd "$ROOT"; control="$ROOT/base/.github/merger-workers"; OMA_TOKEN_FILE="$ROOT/token"
@@ -308,8 +305,7 @@ echo 'Timed worker capacity, disk limit, budget pause, expiry, and checkout retr
 )
 
 # A slot can read every pinned blob and materialize the selected submission.
-# Expiry or a failed conversion reconstructs the normal checkout, including
-# tracked files overwritten by a previous review.
+# Expiry or a failed conversion reconstructs the normal checkout, including tracked files overwritten by a previous review.
 (
   ROOT="$ROOT/copies"; mkdir -p "$ROOT/base"/{proofs,statements,reductions,tools,.github}
   git -C "$ROOT/base" init -q

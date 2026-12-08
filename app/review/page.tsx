@@ -15,11 +15,7 @@ export const metadata = {
 
 const SHOWN = 300;
 
-/**
- * The statement-review queue: every accepted proof of an open problem whose statement has no review yet (outcome
- * "pending"), most notable first, with pre-filled review reports. Results the community already checked come first:
- * they only wait for a maintainer's sign-off. Nothing here changes a result's status; tools/review_vote.py records votes.
- */
+/** Pending outcomes, most notable first; community-checked results come first and only wait for a maintainer's sign-off. Votes do not change status; tools/review_vote.py records them. */
 export default async function ReviewQueue() {
   const [solved, steps] = await Promise.all([getSolved(), getSteps()]);
   const stepIds = new Set(steps.map((s) => s.id));

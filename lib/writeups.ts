@@ -4,11 +4,8 @@ import { getProblem, proofPath, type Problem } from "@/lib/catalog";
 import { listDocs } from "@/lib/md";
 import { REPO_URL } from "@/lib/site";
 
-/**
- * Results that deserve a human write-up: open problems whose Lean proof was accepted AND whose formal statement was
- * confirmed by the statement review (content/open_review.json "confirmed"), excluding routine results (a finite check,
- * an identity, a short argument). A paper in content/papers/ with front matter `problem: <id>` covers its result.
- */
+/** Human write-ups: open problems with an accepted Lean proof whose statement review is confirmed, excluding routine
+ *  results (a finite check, an identity, a short argument). A content/papers doc with `problem: <id>` covers its result. */
 export type Wanted = { problem: Problem; note: string; proofUrl: string; volunteerUrl: string; draftUrl: string; paper: string | null };
 
 type Confirmed = Record<string, { routine?: boolean; note?: string }>;

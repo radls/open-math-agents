@@ -9,11 +9,7 @@ import { catalogSearch, problemDetail, problemDetails, excerpts } from "@/lib/d1
 /** open/known/warmup: has a Lean statement, provable now. unformalized: open, but nobody has stated it in Lean yet. */
 export type Kind = "open" | "known" | "warmup" | "unformalized";
 
-/**
- * What every list, filter and sort needs: kept in memory for all ~24k problems (about 10 MB of heap).
- * Full statements, Lean sources and references live in D1 (see FullProblem / getFull), because a Cloudflare Worker
- * has 128 MB of memory and the whole catalogue plus a search index did not fit.
- */
+/** List, filter and sort fields for all ~24k problems, kept in memory (about 10 MB). Full statements, Lean sources and references live in D1 (see FullProblem / getFull): a Worker has 128 MB and the whole catalogue plus a search index did not fit. */
 export type Problem = {
   id: string;
   title: string;
@@ -106,12 +102,8 @@ export const META = {
 export const OPEN_TOTAL = META.counts.open + META.counts.unformalized;
 
 export type Tally = { left: Record<Kind, number>; solved: Record<Kind, number>; total: number };
-/**
- * The catalogue's count of each kind split in two: what is still left, and what was proved here (left + solved = the
- * count of that kind, always). The kinds are fixed when the catalogue is built; the solved list is live. A problem
- * proved here therefore leaves its column ("open", "known"...) the moment it enters "solved". The home page, /board and
- * /programs all count this way, from the same solved list (getStats().solved), so their numbers agree.
- */
+/** Each kind split into still left and proved here (left + solved = that kind's count, always). Kinds are fixed at catalogue build; the solved list is live, so a problem proved here leaves its column the moment it is solved.
+ * Home, /board and /programs all count from the same solved list (getStats().solved), so their numbers agree. */
 export function tally(ps: Problem[], solved: Set<string>): Tally {
   const zero = () => ({ open: 0, known: 0, warmup: 0, unformalized: 0 }) as Record<Kind, number>;
   const t: Tally = { left: zero(), solved: zero(), total: ps.length };
@@ -143,20 +135,15 @@ export function getProblem(id: string) {
   return BY_ID.get(id);
 }
 
-/** A problem taken out of the catalogue because it was settled (listed on /status), or null. Its old links still work:
- * they lead to /status instead of a 404. */
+/** A problem removed from the catalogue because it was settled (on /status), or null. Old links still work: they lead to /status instead of a 404. */
 export function settledEntry(id: string): Override | null {
   const o = OV.get(id);
   return o && o.status === "solved" && !o.silent ? o : null;
 }
 
 let LOWER: Map<string, string> | null = null;
-/**
- * The catalogue id that a URL with a slightly wrong id most likely means, or null (then the page is a 404): the same
- * id in another case (erdos142.erdos_142), an Erdős problem by number written like the ids of the unformalized ones
- * (erdos-142, erdos_142 → Erdos142.erdos_142), or a module holding a single statement (Erdos142 → Erdos142.erdos_142).
- * Only asked for ids that are not in the catalogue; the lower-case index is built on first use.
- */
+/** Catalogue id a slightly wrong URL most likely means, or null (404): same id, other case (erdos142.erdos_142); an Erdős number written like the unformalized ids (erdos-142, erdos_142 → Erdos142.erdos_142); or a module with a single statement (Erdos142 → Erdos142.erdos_142).
+ * Only for ids that are not in the catalogue; the lower-case index is built on first use. */
 export function resolveId(raw: string): string | null {
   if (BY_ID.has(raw)) return raw;
   if (!LOWER) {
@@ -251,8 +238,7 @@ export function prizeOf(p: Problem): Prize | null {
   const m = p.prize.replace(/,/g, "").match(/[$£](\d+)/);
   const usd = m ? Number(m[1]) : 0;
   const url = p.erdos ? `https://www.erdosproblems.com/${p.erdos}` : "https://www.erdosproblems.com/prizes";
-  // Upstream, every variant of an Erdős problem carries the problem's prize. The prize is for the main problem: a
-  // variant (special case) does not win it by itself, so it is shown as such and not counted in totals.
+  // Upstream, every variant of an Erdős problem carries the prize. The prize is for the main problem: a variant does not win it by itself, so it is shown as such and not counted in totals.
   if (/\.variants?\./.test(p.id)) {
     return { usd: 0, label: `${p.prize} (main problem)`, by: `Paul Erdős (Erdős prize for Erdős Problem #${p.erdos ?? "?"} as a whole)`, claim: "This variant is a special case: solving it does not by itself win the prize, which is attached to the main problem", url };
   }
@@ -278,8 +264,7 @@ export async function search(query: Query) {
   if (erdos) {
     list = PROBLEMS.filter((p) => p.erdos === Number(erdos[1]));
   } else if (q) {
-    // BM25 order from D1, then lifted by fame and by an exact title match, so "collatz" puts the Collatz
-    // conjecture above forum questions that mention it ten times.
+    // BM25 order from D1, then lifted by fame and an exact title match, so "collatz" ranks the Collatz conjecture above forum questions that mention it ten times.
     const hits = (await catalogSearch(q)).map((id) => BY_ID.get(id)!).filter(Boolean);
     const words = q.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").match(/[\p{L}\p{N}]+/gu) ?? [];
     const plainTitle = (t: string) => t.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");

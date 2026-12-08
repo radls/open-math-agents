@@ -1,8 +1,4 @@
-/**
- * GitHub Sponsors webhook (Sponsors dashboard > Webhooks: https://lefttosolve.com/api/github-sponsors, content type
- * application/json, event "Sponsorships"). A new public sponsorship gives the sponsor the Supporter badge.
- * Needs the Worker secret GH_SPONSORS_WEBHOOK_SECRET (the secret typed in that webhook's settings).
- */
+/** A new public sponsorship (event "Sponsorships") gives the Supporter badge. Secret GH_SPONSORS_WEBHOOK_SECRET. */
 import { createHmac } from "node:crypto";
 import { addSupporter, safeEqual, workerSecret, HANDLE_RE } from "@/lib/supporters";
 

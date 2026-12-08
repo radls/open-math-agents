@@ -1,16 +1,11 @@
 import "server-only";
 import { REPO } from "@/lib/site";
 
-/**
- * Verifies a GitHub Actions OIDC token: proof that a request comes from this repository's trusted verdict workflow
- * on main (it never runs pull request code). With it the site can take the pull request data the workflow read with
- * its own token, instead of asking the GitHub API anonymously (60 requests an hour, shared by every Cloudflare IP).
- */
+/** OIDC proves this repo's trusted workflow on main (never PR code), avoiding the anonymous GitHub API
+ *  limit of 60 requests an hour shared by every Cloudflare IP. */
 const ISS = "https://token.actions.githubusercontent.com";
 export const OIDC_AUDIENCE = "lefttosolve.com";
-// The repository is identified by its numeric id, which GitHub keeps when a repository is transferred or renamed (and
-// which a new repository later created under the old name could never have): moving the repository to an organization
-// does not break the merger's calls, and nobody can impersonate it by taking the old name.
+// Numeric id survives rename or transfer, and a repository later created under the old name cannot impersonate this one.
 const REPO_ID = "1471973920";
 void REPO;
 // The two trusted workflows that merge and credit (neither ever runs pull request code).
@@ -34,7 +29,6 @@ async function key(kid: string): Promise<CryptoKey | null> {
   return keys.get(kid) ?? null;
 }
 
-/** The token's claims if it is a valid token of the verdict workflow on main; null otherwise. */
 export async function verifyWorkflowToken(jwt: unknown): Promise<Record<string, unknown> | null> {
   if (typeof jwt !== "string" || jwt.length > 8000) return null;
   const parts = jwt.split(".");

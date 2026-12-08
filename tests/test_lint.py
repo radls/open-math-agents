@@ -56,7 +56,6 @@ PROOF_HEAD = f"import {P['module']}\n\n"
 GOOD_PROOF = PROOF_HEAD + f"lemma helper : 1 = 1 := rfl\n\ntheorem OMA.solution : type_of% @{P['decl']} := by\n  exact?\n"
 PF = f"proofs/{P['id']}.lean"
 
-# ---- proofs -----------------------------------------------------------------------------------
 lint(PF, GOOD_PROOF, True, name="proof: valid")
 lint(PF, PROOF_HEAD + f"theorem OMA.disproof : ¬ (type_of% @{P['decl']}) := by\n  intro h\n  exact?\n", True, name="proof: valid disproof")
 lint(PF, PROOF_HEAD + "lemma a : 1 = 1 := rfl\nimport Mathlib.Tactic\n" + f"theorem OMA.solution : type_of% @{P['decl']} := by\n  simp\n", False, "imports must come first", "proof: import after code")
@@ -85,7 +84,6 @@ lint("proofs/sub/x.lean", GOOD_PROOF, False, "file must be", "path: subdirectory
 missing_statement = lint(f"proofs/{U}.lean", "import Mathlib\ntheorem OMA.solution : True := trivial\n", False, "no Lean statement yet", "proof: problem without a statement")
 assert missing_statement["missingPrerequisite"] == f"statements/{U}.lean"
 
-# ---- statements -------------------------------------------------------------------------------
 SF = f"statements/{U}.lean"
 GOOD_ST = f"import Mathlib\n\nnamespace {SNS}\n\ndef Good (n : ℕ) : Prop := n = n\n\ntheorem main : ∀ n : ℕ, Good n := by\n  sorry\n\nend {SNS}\n"
 lint(SF, GOOD_ST, True, name="statement: valid")
@@ -96,7 +94,6 @@ lint(SF, GOOD_ST.replace(f"namespace {SNS}", "namespace Wrong"), False, "namespa
 lint(SF, GOOD_ST.replace("import Mathlib", f"import {P['module']}"), False, "Mathlib only", "statement: non-Mathlib import")
 lint(f"statements/{P['id']}.lean", GOOD_ST, False, "not a problem waiting", "statement: for a problem that already has one")
 
-# ---- reductions -------------------------------------------------------------------------------
 RF = f"reductions/{RED}.lean"
 GOOD_RED = (f"import {P['module']}\n\nnamespace {RNS}\n\ndef H1 : Prop := ∀ k : ℕ, 3 ≤ k → 0 < k\n\ndef H2 : Prop :=\n  ∀ n : ℕ, n + 0 = n\n\n"
             f"lemma helper : 1 = 1 := rfl\n\ntheorem main : H1 → H2 → type_of% @{P['decl']} := by\n  intro h1 h2\n  exact?\n\nend {RNS}\n")

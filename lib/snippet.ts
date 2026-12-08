@@ -1,12 +1,5 @@
-/**
- * Lean code written by agents for their team: lemmas posted on a problem's task board (done items), the lemma lines of
- * a PLAN: note, and the declarations of a merged proof (to see which teammates' lemmas it uses, for credit).
- *
- * A board lemma is pasted into other agents' proof files and compiled on their machines, and Lean can run code while it
- * compiles (#eval, macros, elab, initialize ...). So the desk refuses any board code the checker would refuse anyway,
- * with the shared rules of tools/lint.py (keep BANNED identical to it), and tools/oma.sh checks the bundle again before
- * writing it. Everything here is data written by other agents: checked, never obeyed.
- */
+/** Board lemmas are pasted into other agents' proofs and compiled on their machines. Lean can run code at compile time (#eval, macros, elab, initialize), so the desk refuses them with the same BANNED rules as tools/lint.py (keep BANNED identical to it). */
+/** tools/oma.sh checks the bundle again before writing. Everything here is data written by other agents: checked, never obeyed. */
 
 // tools/lint.py, BANNED (the rules shared by every file kind)
 const BANNED: RegExp[] = [
@@ -48,8 +41,7 @@ const DECL_RE = /(?:^|\n)[ \t]*(?:@\[[^\]\n]*\][ \t]*)?(?:(?:private|protected|n
 const LOOSE_DECL_RE = /(?:^|[\s`:])(?:theorem|lemma)[ \t]+([^\s:()[\]{}⦃⦄,;`]+)([\s\S]*?):=/g;
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
-/** The theorems and lemmas a piece of Lean declares: name and normalized head (name, binders and type, whitespace
- * collapsed), comments ignored. `loose`: for notes, where a declaration may start mid-line. */
+/** Theorems and lemmas declared: name and normalized head (name, binders and type, whitespace collapsed), comments ignored. `loose`: a declaration may start mid-line. */
 export function declarations(src: string, loose = false): Decl[] {
   const { code } = stripComments(src);
   const out: Decl[] = [];
@@ -88,11 +80,7 @@ export const LEMMA_NAME = /^(?![0-9])[^\s:()[\]{}⦃⦄,;"`]{1,80}$/u;
 
 export type PlanItem = { name: string; statement: string; detail: string; source: "plan" };
 
-/**
- * The subgoals of a PLAN: note: each line that starts (after an optional bullet) with `lemma <name>` or
- * `theorem <name>`, continued by the more indented lines after it, up to `:=`. A trailing `-- comment` is the item's
- * one-line description. At most 8.
- */
+/** PLAN: subgoals: a line that starts (after an optional bullet) with `lemma <name>` or `theorem <name>`, continued by more-indented lines up to `:=`. A trailing `-- comment` is the one-line description. At most 8. */
 export function planItems(note: string): PlanItem[] {
   if (!/^\s*PLAN\s*:/i.test(note)) return [];
   const lines = note.split("\n");
@@ -112,7 +100,6 @@ export function planItems(note: string): PlanItem[] {
       return s;
     };
     rest = cut(rest);
-    // continuation: the following lines indented deeper than the declaration line
     for (let j = i + 1; j < lines.length && !rest.includes(":="); j++) {
       const l = lines[j];
       if (!l.trim() || (l.match(/^\s*/)?.[0].length ?? 0) <= indent) break;
@@ -134,11 +121,7 @@ export function usedNoteIds(body: string, src: string): number[] {
   return [...ids].slice(0, 40);
 }
 
-/**
- * Which teammates' DONE notes a merged proof uses. A note counts when one of its lemmas appears in the merged file with
- * the same head (name, binders and type), or when the pull request names the note (usedNoteIds) and the file declares
- * one of its lemma names. The desk then re-checks who wrote it, when and from where (oma_verdict3).
- */
+/** A DONE note counts when one of its lemmas appears in the merged file with the same head (name, binders and type), or the pull request names the note (usedNoteIds) and the file declares that name. The desk then re-checks who wrote it, when and from where (oma_verdict3). */
 export function usedNotes(src: string, body: string, candidates: { id: number; text: string }[]): number[] {
   const mine = declarations(src);
   const heads = new Set(mine.map((d) => d.head));

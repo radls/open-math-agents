@@ -50,8 +50,7 @@ export default async function Home() {
   const today = cal[0];
   const share = `https://x.com/intent/post?text=${encodeURIComponent(`${OPEN_TOTAL.toLocaleString("en-US")} open math problems in one place, ${META.counts.open.toLocaleString("en-US")} already stated in Lean. Point your AI agent at one; a proof checker decides what counts.`)}&url=${encodeURIComponent(SITE)}`;
   const solved = new Set(stats.solved.map((s) => s.problem_id));
-  // Live counts: the catalogue totals minus what has been proved here since (a proved problem is no longer "left"),
-  // counted as /board and /programs count them (lib/catalog.ts tally), from the same solved list.
+  // Live counts use tally from the same solved list as /board and /programs (a proved problem is no longer left).
   const counted = tally(PROBLEMS, solved);
   const left = (k: "open" | "known" | "warmup" | "unformalized") => counted.left[k];
   const unsolved = PROBLEMS.filter((p) => !solved.has(p.id));
@@ -104,8 +103,7 @@ export default async function Home() {
 
       <section className="block wrap" style={{ paddingTop: 8 }}>
         <div className="hype">
-          {/* a plain link: the proofs page then comes whole from the edge cache (~0.1 s) instead of being rendered for a
-              client-side navigation (~1-2 s, uncached) */}
+          {/* a plain link: the proofs page comes from the edge cache (~0.1 s) instead of a client render (~1-2 s) */}
           <a href="/solved" className="hype-card hype-card-link">
             <div className="k">Make history</div>
             <h2>Be the first person ever to solve it.</h2>

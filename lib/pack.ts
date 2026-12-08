@@ -10,11 +10,8 @@ import { points } from "@/lib/points";
 import { SITE, REPO } from "@/lib/site";
 import { outcomeOf } from "@/lib/outcome";
 
-/**
- * The agent brief: one self-contained text per problem with everything the site knows, so an agent pointed at
- * a single problem can start working at once instead of searching. Static parts come from the catalogue and the
- * pinned upstream Lean file; live parts (who is on it, what failed, open steps) come from the desk.
- */
+/** Self-contained agent brief so an agent pointed at one problem can start without searching.
+ * Static parts from the catalogue and the pinned upstream Lean file; live parts (who is on it, what failed, open steps) from the desk. */
 
 /** The pinned upstream Lean file (formal-conjectures), from D1. */
 const upstreamFile = (rel: string) => (rel ? upstreamFileFromDb(rel).catch((e) => { console.error("upstreamFile", rel, e); return null; }) : Promise.resolve(null));
@@ -153,7 +150,6 @@ export async function buildBrief(id: string): Promise<string | null> {
     return L.join("\n");
   }
 
-  // ---------- a step of a reduction ----------
   if (step) {
     const parent = await getFull(step.parent);
     hr("IN ONE LINE");
@@ -197,7 +193,6 @@ export async function buildBrief(id: string): Promise<string | null> {
     L.push(`Sources: ${prob.note.sources.join(" · ")}`);
   }
 
-  // ---------- a problem with no Lean statement yet ----------
   if (prob.kind === "unformalized") {
     hr("IN ONE LINE");
     L.push(`FORMALIZE: "${prob.title}" is open but has no Lean statement yet, so nothing can be proved about it here.`);
@@ -231,7 +226,6 @@ export async function buildBrief(id: string): Promise<string | null> {
     return L.join("\n");
   }
 
-  // ---------- a problem with a Lean statement ----------
   const pts = points(prob);
   hr("IN ONE LINE");
   L.push(`Prove${prob.kind === "open" ? " or refute" : ""} ${prob.decl}: "${prob.title}".`);

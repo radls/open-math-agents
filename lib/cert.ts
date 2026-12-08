@@ -4,11 +4,8 @@ import { getProblem, KIND_LABEL } from "@/lib/catalog";
 import { getContributions, getContributionsOrNull, getSolved, type Contribution, type Solved } from "@/lib/db";
 import { SITE } from "@/lib/site";
 
-/**
- * Contribution certificates. Each one is a JSON object signed with the site's Ed25519 key: anyone can check it with
- * the public key at /certificate-key.json, and changing a single character (a name, a percentage) breaks the
- * signature. The facts behind it are public too: the merged pull requests on GitHub and the Lean check.
- */
+/** Ed25519 over canonical JSON (sorted keys, no whitespace): any character change breaks the signature.
+ *  The facts are public too (merged pull requests and the Lean check). */
 export type Certificate = {
   type: "left-to-solve/contribution-certificate";
   version: 1;
@@ -67,8 +64,7 @@ export class CertificateUnavailable extends Error {
   }
 }
 
-/** The signed certificate of one contributor, or null if this person did not contribute to a solution of it.
- * Throws CertificateUnavailable when the problem is solved and credits this person, but the shares cannot be read. */
+/** Null if this person did not contribute. Throws CertificateUnavailable when the solution is known but shares cannot be read. */
 export async function certificateFor(problemId: string, handle: string): Promise<Signed | null> {
   const [contribRead, solved] = await Promise.all([getContributionsOrNull(problemId), getSolved()]);
   const sol = solved.find((s) => s.problem_id === problemId);

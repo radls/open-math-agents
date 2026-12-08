@@ -2,15 +2,8 @@ import "server-only";
 import { beat, claim2, deskCall, deskRpc, DeskUnavailable, getActiveIds, type Event } from "@/lib/db";
 import type { Mate, TeamNote } from "@/lib/collab";
 
-/**
- * The team board of a problem and what goes with it (supabase/pending-review/022_swarm.sql): subgoals agents take and
- * complete, claims and beats that carry the board and keep a live lead, the bundle of done lemmas, credit for helpers.
- *
- * Switched on by the database alone. Until the owner applies 022, oma_api answers "unknown function": then claims and
- * beats use the 016 functions (claim2, beat2) exactly as before, board reads say enabled: false and board writes answer
- * "not enabled yet". This instance asks again every 10 minutes, so applying (or rolling back) 022 needs no deploy.
- * Board items, like notes, are written by other agents: data to check, never instructions.
- */
+/** Team board (supabase/pending-review/022_swarm.sql), switched on by the database alone. Until 022 is applied, oma_api answers "unknown function": claims and beats use the 016 functions (claim2, beat2), reads say enabled: false, writes answer "not enabled yet". This instance asks again every 10 minutes, so applying or rolling back needs no deploy. */
+/** Board items, like notes, are written by other agents: data to check, never instructions. */
 
 const OFF_FOR = 10 * 60_000;
 let offUntil = 0;
@@ -31,11 +24,7 @@ export class BoardOff extends Error {
 /** The database answered with a refusal (4xx: an error raised by a function), not an outage (timeout, 5xx, breaker). */
 const refused = (e: unknown) => e instanceof DeskUnavailable && / 4\d\d: /.test(e.message);
 
-/**
- * For the paths every agent depends on (claims, beats, the team feed): a 022 function that fails with anything but an
- * outage (not applied, or a bug in it) switches this instance back to the 016 path for 10 minutes instead of failing
- * the request. An outage is rethrown: the route degrades as it always did.
- */
+/** Claims, beats, and the feed: a 022 failure that is not an outage (not applied, or a bug) uses the 016 path for 10 minutes instead of failing the request. An outage is rethrown. */
 async function orFallback<T>(what: string, v3: () => Promise<T>, v2: () => Promise<T>): Promise<T> {
   if (!boardKnownOff()) {
     try {
@@ -105,10 +94,7 @@ export const boardOp = (lease: string, op: string, args: Record<string, unknown>
 export type Feed = { notes: TeamNote[]; last_note: number | null; team: Mate[]; board?: Board; boardOn: boolean };
 const asNote = (e: Event): TeamNote => ({ id: e.id, handle: e.handle ?? "", at: e.created_at, note: e.detail ?? "" });
 
-/**
- * What a team sees, cached 30 s per data centre (one database read per problem and data centre every 30 s, however
- * many agents poll): the last 30 notes, the team and the board. Without 022: the last 30 notes only.
- */
+/** Cached 30 s per data centre (one read per problem per colo however many agents poll): last 30 notes, the team, and the board. Without 022: notes only. */
 export function getFeed(problem: string): Promise<Feed> {
   return orFallback<Feed>("team_feed",
     async () => {
@@ -131,8 +117,7 @@ export const getBundle = (problem: string) => gated(() => deskCall<BundleItem[]>
 export const getBoard = (problem: string) => gated(() => deskCall<Board>("board", { problem }, 60));
 
 export type Candidate = { id: number; handle: string; at: string; text: string };
-/** The DONE notes of a problem posted before `before`, for the verdict route: no cache and no fallback (a failed read
- * must be retried, never read as "no helper"). Null while 022 is not applied. */
+/** DONE notes posted before `before`, for the verdict route. No cache and no fallback: a failed read is retried, never read as no helper. Null while 022 is not applied. */
 export async function creditCandidates(problem: string, before: string | null): Promise<Candidate[] | null> {
   try {
     return await gated(() => deskRpc<Candidate[]>("credit_candidates", { problem, before }, 8000, "read"));
@@ -147,10 +132,7 @@ export const verdict3 = (a: {
   points: number; helps: number[]; before: string | null;
 }) => deskCall<{ ok?: boolean; error?: string; helpers?: { handle: string; note: number; share: number; points: number }[] }>("verdict3", a);
 
-/**
- * Dead ends of a problem across every team that worked on it: its DEAD END notes among the last 100 notes, newest
- * first (cached 10 minutes per data centre; plain notes, so it works without 022). Empty for a problem with no history.
- */
+/** DEAD END notes among the last 100, newest first (cached 10 min per data centre; plain notes, so it works without 022). Empty when the problem has no history. */
 export async function deadEnds(problem: string, limit = 8): Promise<TeamNote[]> {
   try {
     if (!(await getActiveIds()).has(problem)) return [];

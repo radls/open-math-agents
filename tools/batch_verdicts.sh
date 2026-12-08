@@ -1,14 +1,9 @@
 #!/usr/bin/env bash
-# Merger side of the batch checker (batch-check.yml, tools/batch_check.sh). Called by tools/merger_loop.sh every 90 s at
-# most; prints the batch verdicts not given yet as queue lines (id, head, attempt, url, updated, conclusion, title,
-# mode "batch") and prepares batch/<id>/pr.txt and verdict.json for verdict(), which hands them to
-# tools/verdict_one.sh exactly like a check-proof run's artifact (same diff re-check, trusted re-lint, comment, merge).
-# Trusted: never runs pull request code. Artifacts are read only from runs of .github/workflows/batch-check.yml on
-# main started by a schedule, a dispatch or a push: an artifact of the same name uploaded by a pull request's run
-# (which runs whatever workflow the pull request brings) is never read.
+# Merger side of the batch checker (batch-check.yml, tools/batch_check.sh). Called by tools/merger_loop.sh every 90 s at most.
+# Prints verdicts not given yet as queue lines (id, head, attempt, url, updated, conclusion, title, mode "batch") and prepares batch/<id>/pr.txt and verdict.json for verdict(), which hands them to tools/verdict_one.sh exactly like a check-proof artifact (same diff re-check, trusted re-lint, comment, merge).
+# Trusted: never runs pull request code. Artifacts are read only from runs of .github/workflows/batch-check.yml on main started by a schedule, a dispatch or a push. A same-named artifact from a pull request's run (whatever workflow that pull request brings) is never read.
 # API: one call per pass, one per new artifact and one per new batch run. Full discovery runs every ten minutes.
-# Needs: ROOT (the merger's directory), REPO, GH_TOKEN, FLOOR (unix time: older verdicts are not this merger's),
-# START (unix time the merger started).
+# Needs: ROOT (the merger's directory), REPO, GH_TOKEN, FLOOR (unix time: older verdicts are not this merger's), START (unix time the merger started).
 set -uo pipefail
 D="$ROOT/batchv"; mkdir -p "$D/runs" "$D/art"
 SHARDS=$(sed -n 's/^SHARDS = \([0-9][0-9]*\).*/\1/p' "$ROOT/base/tools/batch_check_yml.py" 2>/dev/null); SHARDS=${SHARDS:-8}

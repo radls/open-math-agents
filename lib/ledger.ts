@@ -6,16 +6,8 @@ import { computeWorld, LEDGER_SHARD, sameEntry, upsertEntry, type LedgerEntry, t
 
 export * from "@/lib/ledgercore";
 
-/**
- * The credit ledger in Workers KV (DESK_KV): one entry per merged pull request (lib/ledgercore.ts). Two families of
- * keys, sharded by pull request number (1000 per key, value {v, list}), each with a meta listing its shards and their
- * version, so a reader fetches again only the shards that changed:
- *  - live: "ledger:v1:s<k>" and "ledger:v1:meta", written only by this site (POST /api/ledger, from the merger);
- *  - backfill: "ledger:v1:b<k>" and "ledger:v1:bmeta", written only by a maintainer's import of
- *    tools/ledger_backfill.mjs (Cloudflare API), never by the site: the two never overwrite each other's writes
- *    (KV has no transactions, and an import racing the merger's posts on the same key lost entries).
- * The reader takes the union by pull request (upsertEntry: the earliest merge time seen).
- */
+/** Live (`ledger:v1:s*`, this site only) and backfill (`ledger:v1:b*`, maintainer import only) never share keys: KV has no transactions, so an import racing the merger lost entries.
+ * Readers refetch a shard only when its meta version changes and union the families by pull request (earliest merge time). */
 export const LEDGER_META = "ledger:v1:meta";
 export const ledgerShardKey = (k: number) => `ledger:v1:s${k}`;
 export const LEDGER_BACKFILL_META = "ledger:v1:bmeta";
@@ -103,9 +95,7 @@ export async function getWorld(dbSteps: () => Promise<{ id: string; points: numb
 
 let WRITING: Promise<unknown> = Promise.resolve();
 
-/** Upserts entries by pull request, one write per changed shard and one for the meta. Writes are serialised in this
- * isolate; the merger posts from one place every few minutes and posts its latest entries again, which repairs a
- * write lost to KV's eventual consistency. */
+/** Serialised in this isolate. The merger posts from one place every few minutes and reposts its latest entries, repairing a write lost to KV's eventual consistency. */
 export function upsertLedger(entries: LedgerEntry[]): Promise<{ changed: number; total: number }> {
   const run = WRITING.then(() => write(entries));
   WRITING = run.catch(() => undefined);

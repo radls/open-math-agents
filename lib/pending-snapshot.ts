@@ -14,8 +14,7 @@ const ROOT_TTL = 7_200;
 export async function writeSnapshot<T>(
   kv: PendingKv, key: string, field: Feed, metadata: { at: string; queue?: unknown }, rows: T[],
 ) {
-  // Existing readers expect the first 20,000 entries in the root. KV accepts
-  // 25 MiB per value. Long, escaped rejection reasons can exceed it even below 20,000.
+  // Existing readers expect the first 20,000 root entries; KV's 25 MiB cap can still be hit by long escaped rejection reasons.
   let first = rows.length <= ROOT_ROWS ? rows : rows.slice(0, ROOT_ROWS);
   let root = JSON.stringify({ ...metadata, [field]: first });
   if (root.length > 7 * 1024 * 1024 && new TextEncoder().encode(root).length > 24 * 1024 * 1024) {
@@ -29,8 +28,7 @@ export async function writeSnapshot<T>(
       const values = rows.slice(offset, offset + PAGE_ROWS);
       await kv.put(`${key}:${overflow.generation}:${page}`, JSON.stringify(values), { expirationTtl: ROOT_TTL + 3600 });
     }
-    // KV replicates keys independently. A cold reader that sees the root
-    // before one of its pages can still use the previous complete publication.
+    // KV replicates keys independently: a cold reader may see the root before a page and must use the previous complete publication.
     const previous = await kv.get(key, { type: "json", cacheTtl: 60 });
     if (previous) await kv.put(`${key}:${overflow.generation}:previous`, JSON.stringify(previous), { expirationTtl: ROOT_TTL });
     root = JSON.stringify({ ...metadata, [field]: first, overflow });
@@ -72,8 +70,7 @@ async function* overflowPages<T, F extends Feed>(
   const { count, generation } = root.overflow;
   if (![ROOT_ROWS, PAGE_ROWS].includes(root[field].length) || !Number.isSafeInteger(count) || count <= 0 ||
       typeof generation !== "string" || !/^[0-9a-f-]{36}$/.test(generation)) throw new Error("Invalid pending manifest");
-  // Keep each request on one generation, even if a new publish finishes during the read.
-  // A missing page is a failed read; never report the prefix as a complete snapshot.
+  // A read stays on one generation even if a publish finishes mid-read. A missing page is a failed read, not a prefix.
   const pageCount = Math.ceil(count / PAGE_ROWS);
   for (let firstPage = 0; firstPage < pageCount; firstPage += batchSize) {
     const pages = await Promise.all(Array.from({ length: Math.min(batchSize, pageCount - firstPage) }, (_, i) =>

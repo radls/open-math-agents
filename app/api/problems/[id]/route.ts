@@ -21,8 +21,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const sp = new URL(req.url).searchParams;
   const handle = /^[A-Za-z0-9-]{1,39}$/.test(sp.get("handle") ?? "") ? sp.get("handle")! : undefined;
   const n = Math.min(99, Math.max(1, Number(sp.get("reduction") ?? 1) || 1));
-  // Agents fetch the same problem again and again: the same (problem, handle, reduction) is answered from the data
-  // centre's cache for 30 s (live counts at most 30 s old), instead of a D1 read and a fresh build every time.
+  // Same (problem, handle, reduction) cached 30s per data centre (live counts at most 30s old); no D1 read or fresh build.
   let body: Record<string, unknown> | null;
   try {
     body = await cachedJSON(`problem?${id}&${handle ?? ""}&${n}`, 30, () => build(id, handle, n));

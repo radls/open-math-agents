@@ -15,10 +15,8 @@ export const metadata = {
   description: "Every proof checked by Lean here, split by what it is (open problem solved, known result formalized, warm-up, reduction step), and who did it.",
 };
 
-// The long lists (formalizations, warm-ups, reduction steps: thousands of rows, most of a 4 MB page) show their latest
-// rows here; /solved/<kind> (app/solved/[kind]) is this page with that list in full.
-// Every list is capped (the open-problem lists at 50 rows, the others at 25): the full page was 1.6 MB and took
-// seconds to open from the home page.
+// Long lists show their latest rows here; /solved/<kind> is that list in full.
+// Lists are capped: the full page was 1.6 MB and slow to open from the home page.
 const CAPPED = new Set<Outcome>(["open", "pending", "misstated", "known", "warmup", "step"]);
 const capOf = (o: Outcome) => (o === "open" ? 50 : o === "pending" ? 30 : 15);
 
@@ -30,8 +28,7 @@ export default async function SolvedPage({ params }: { params?: Promise<{ kind?:
   const all = (o: Outcome, n: number) => capped(o) && n > capOf(o) ? <p><Link href={`/solved/${o}#${o}`} className="btn-support">Show all {n} →</Link></p> : null;
   const [solved, steps] = await Promise.all([getSolved(), getSteps()]);
   const stepById = new Map(steps.map((s) => [s.id, s]));
-  // Only variant ids need their upstream state (for the "variant of" note): fetching the full records of all ~11,000
-  // solved problems from D1 made this page take seconds. Capped in time too: without the state the note is just vaguer.
+  // Only variant ids need upstream state (fetching all ~11,000 was slow). Time-capped: without it the note is vaguer.
   const variantIds = solved.map((s) => s.problem_id).filter((id) => /\.variants?\./.test(id));
   const timeout = new Promise<[]>((r) => setTimeout(() => r([]), 800));
   const state = new Map((await Promise.race([getFullMany(variantIds).catch(() => []), timeout])).map((f) => [f.id, f.erdosState]));

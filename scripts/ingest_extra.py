@@ -39,7 +39,6 @@ def slug(s):
     return s[:80]
 
 
-# ---- what the Lean catalogue already covers ------------------------------------------------------
 covered_titles, covered_wiki = set(), set()
 for p in CATALOG["problems"]:
     covered_titles.add(norm(p["title"].split(" — ")[0]))
@@ -79,7 +78,6 @@ def covered_by_prefix(title):
     return None
 
 
-# ---- wikitext helpers ----------------------------------------------------------------------------
 def strip_templates(s):
     out, depth, i = [], 0, 0
     while i < len(s):
@@ -156,8 +154,7 @@ def field_for(section, sub):
 entries = {}
 dropped = {"covered": 0, "duplicate": 0, "solved_per_wikipedia": 0}
 
-# Problems Wikipedia lists as solved (sections "Problems solved since 2015", "Conjectures now proved",
-# "Disproved"): used to drop stale "open" entries from other sources.
+# Wikipedia's solved sections ("Problems solved since 2015", "Conjectures now proved", "Disproved") drop stale open entries from other sources.
 solved_keys = set()
 _w = open(WP_UNSOLVED, encoding="utf-8").read()
 _c = open(WP_CONJ, encoding="utf-8").read()
@@ -215,7 +212,6 @@ def base_entry(**kw):
     return e
 
 
-# ---- 1. Wikipedia: List of unsolved problems in mathematics --------------------------------------
 wiki = open(WP_UNSOLVED, encoding="utf-8").read()
 start = wiki.index("== Unsolved problems ==")
 end = wiki.index("== Problems solved since")
@@ -251,7 +247,6 @@ for line in wiki[start:end].splitlines():
                    area=f"{section}{' » ' + sub if sub else ''}")
     add(e, [norm(title), norm(name_clean), norm(url.split("/wiki/")[1].split("#")[0].replace("_", " ")) if "#" not in url else None])
 
-# ---- 2. Wikipedia: List of conjectures (open + partly open tables) -------------------------------
 conj = open(WP_CONJ, encoding="utf-8").read()
 s_open = conj.index("==Open problems==")
 s_end = conj.index("==Conjectures now proved")
@@ -273,7 +268,6 @@ for row in conj[s_open:s_end].split("\n|-"):
                    license="Text: Wikipedia, CC BY-SA 4.0", area=fieldtxt, cites=int(cites[0]) if cites else 0)
     add(e, [norm(title), norm(url.split("/wiki/")[1].split("#")[0].replace("_", " ")) if "#" not in url else None])
 
-# ---- 3. Open Problem Garden (metadata only) ------------------------------------------------------
 OPG_FIELD = {"algebra": "General Algebra", "analysis": "Real Functions", "combinatorics": "Combinatorics",
              "geometry": "Geometry", "graph_theory": "Combinatorics", "group_theory": "Group Theory",
              "logic": "Logic & Foundations", "number_theory_0": "Number Theory", "pdes": "PDEs",
@@ -305,7 +299,6 @@ for r in opg:
                    area=", ".join(a.replace("_", " ").replace(" 0", "") for a in areas[:4]))
     add(e, [norm(title)])
 
-# ---- 4. erdosproblems.com: open and not formalized -----------------------------------------------
 raw = open(ERDOS, encoding="utf-8").read()
 TAGF = {"number theory": "Number Theory", "graph theory": "Combinatorics", "combinatorics": "Combinatorics",
         "geometry": "Geometry", "analysis": "Real Functions", "additive combinatorics": "Combinatorics", "primes": "Number Theory",
@@ -328,7 +321,7 @@ for b in re.split(r"\n(?=- number:)", raw):
                    license="Metadata from teorth/erdosproblems; statement on erdosproblems.com")
     add(e, [f"erdos{num}"])
 
-# ---- difficulty (heuristic, same scale as the Lean catalogue) ------------------------------------
+# Difficulty is a heuristic on the same scale as the Lean catalogue.
 def prize_usd(p):
     m = re.search(r"[$£](\d+)", (p or "").replace(",", ""))
     return int(m.group(1)) if m else 0

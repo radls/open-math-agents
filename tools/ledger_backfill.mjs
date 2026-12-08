@@ -1,13 +1,6 @@
 #!/usr/bin/env node
-// The credit ledger, rebuilt from GitHub: one entry per pull request merged into main that added (or, for proofs,
-// modified) a single file under proofs/, reductions/ or statements/. The same entries the merger appends at merge time
-// (tools/ledger_entry.py) and posts to /api/ledger; the site computes the leaderboard from them (lib/ledger.ts).
-// Read-only on GitHub: the squash commits of main give each pull request's number and file (git log, needs the full
-// history: git fetch --unshallow), the REST API gives the author, the body (Agent:/Model: lines) and merged_at.
-//
-// Usage: node tools/ledger_backfill.mjs OUT_DIR [--prs CACHE.jsonl] [--ref origin/main] [--repo OWNER/NAME]
-//   writes OUT_DIR/entries.jsonl, OUT_DIR/s<k>.json (to import as the Workers KV values "ledger:v1:b<k>", 1000 pull
-//   requests each) and OUT_DIR/meta.json (as "ledger:v1:bmeta"; lib/ledger.ts). --prs reuses (or creates) a cache.
+// Read-only rebuild of the merger credit ledger (tools/ledger_entry.py, posted to /api/ledger): one entry per main squash that added (or, for proofs, modified) one file under proofs/, reductions/, or statements/. Needs full history (git fetch --unshallow).
+// Usage: node tools/ledger_backfill.mjs OUT_DIR [--prs CACHE.jsonl] [--ref origin/main] [--repo OWNER/NAME]. Writes entries.jsonl, s<k>.json (KV "ledger:v1:b<k>", 1000 PRs) and meta.json ("ledger:v1:bmeta"). --prs reuses or creates the cache.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";

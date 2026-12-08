@@ -4,14 +4,7 @@ import { verifyWorkflowToken } from "@/lib/ghoidc";
 import { json } from "@/lib/desk";
 import { normalizeEntry, readLedger, upsertLedger, type LedgerEntry } from "@/lib/ledger";
 
-/**
- * The credit ledger (lib/ledger.ts): one entry per pull request merged into main that added one file under proofs/,
- * reductions/ or statements/ (or made a proof shorter). The merger (backlog.yml, trusted: it never runs pull request
- * code) appends an entry at each merge and posts them here every few minutes, { oidc, entries: [...] }, proved by its
- * GitHub OIDC token (or a maintainer, with x-oma-secret). Entries are upserted by pull request: posting the same ones
- * again changes nothing. The leaderboard and every credit page read the ledger next to the database.
- * GET: the ledger's size, or one entry (?pr=N).
- */
+/** One file under proofs/, reductions/ or statements/ (or a shorter proof) per merged PR. The merger posts {oidc, entries}, proved by OIDC or x-oma-secret; upsert by PR so reposting changes nothing. */
 const MAX_ENTRIES = 2000;
 const MAX_BYTES = 2_000_000;
 
