@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Load catalog SQL into D1 in batches (one statement capped at 100 KB, one request at a few MB).
 // --if-changed skips the import when remote meta.version already equals the version file.
+// Usage: node scripts/seed_d1.mjs --local [base] | --remote <account_id> <database_id> [--if-changed]
 import fs from "node:fs";
 import crypto from "node:crypto";
 

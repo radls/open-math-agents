@@ -3,7 +3,7 @@ import PLACEHOLDERS from "@/data/placeholders.json";
 import GUIDES from "@/content/event_guides.json";
 
 /** Live event (content/event.json). `stepsOf` may be one prefix or several.
- * `excludeSteps` lists ids or prefixes ending in "." the event does not hand out (already settled elsewhere). */
+ * `excludeSteps` lists ids or prefixes ending in "." the event does not hand out (e.g. already settled elsewhere). */
 type Ev = Omit<typeof EVENT, "excludeSteps" | "stepsOf" | "mode"> & { stepsOf: string | string[]; excludeSteps?: string[]; payout?: string; mode?: "all" | "majority" };
 export const EV = EVENT as Ev;
 const prefixes = (): string[] => (Array.isArray(EV.stepsOf) ? EV.stepsOf : [EV.stepsOf]).filter(Boolean);

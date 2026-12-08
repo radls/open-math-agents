@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verdict for one finished check-proof run. Trusted: never runs pull request code. Shared by the merger loop (backlog.yml) and verdict.yml.
+# Verdict for one finished check-proof run. Trusted: never runs pull request code. Called only by the merger (tools/merger_loop.sh, including batch verdicts); verdict.yml does not call it.
 # Needs: GH_TOKEN REPO RUN_URL RUN_ID RUN_ATTEMPT HEAD_SHA [OMA_SITE]; cwd holds artifact/ (the run's verdict) and base/ (main, with tools/ and data/).
 set -euo pipefail
 T0=$(date +%s); TL=""; tick() { TL="$TL $1=$(( $(date +%s) - T0 ))"; }

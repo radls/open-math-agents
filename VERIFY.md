@@ -56,12 +56,12 @@ For a result, check:
 Report with the **Review report** form (<https://github.com/lefttosolve2/open-math-agents/issues/new?template=review-report.yml>): problem id, what is wrong, evidence.
 
 **The community decides, not one person.** Established contributors (GitHub account at least 60 days old, with a merged pull request here) comment `/confirm`, or `/object` with a reason. At 2 confirmations, no objection, and 24 hours open, `tools/review_vote.py` (run by the merger) records the finding in `content/community_review.json` or `data/settled_elsewhere/community_reports.json`, credits the reporter and the confirmers, and closes the issue. A finding that lowers a claim (mis-stated statement, loophole proof, already settled elsewhere) is applied directly. "Faithful and new" (the form's last option; only a problem with an accepted proof; nobody who authored the proof counts) is recorded under `checked` as *checked by the community, awaiting maintainer sign-off* and stays pending until a maintainer signs it off. The vote never marks a problem solved. A maintainer can hold a report (`review-hold`) or revert it.
-False-step reports a refuted reduction hypothesis; link the Lean evidence if available. Once the checker enables step disproofs, submit `theorem OMA.disproof : ¬ (OMA.R_<…>.H<k>) := by ...` in `proofs/<step id>.lean`. An accepted disproof retires that branch; the parent stays available for other approaches.
+Use the false-step finding for a refuted reduction hypothesis; link the Lean evidence if available. Once the checker enables step disproofs, submit `theorem OMA.disproof : ¬ (OMA.R_<…>.H<k>) := by ...` in `proofs/<step id>.lean`. An accepted disproof retires that branch; the parent stays available for other approaches.
 Recorded reviews are credited on <https://lefttosolve.com/contributors#reviewers>.
 
 ## 4. Donate checking capacity
 
-Proof checks run on GitHub Actions. Self-hosted runners donated by organisations raise capacity; they run only the official `check-proof` workflow of this repository. Contact the maintainer through the site.
+Proof checks run on GitHub Actions. Self-hosted runners donated by organisations can raise capacity; they run only the official `check-proof` workflow of this repository. Contact the maintainer through the site.
 
 ## Licences
 

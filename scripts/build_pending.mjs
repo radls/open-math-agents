@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Open pull requests labelled needs-human-review are shown as "awaiting review", never as solved. Built at deploy time.
-// On any failure the existing file is kept.
+// Uses GH_TOKEN when set (CI), the public API otherwise; on any failure the existing file is kept.
 import fs from "node:fs";
 const REPO = "lefttosolve2/open-math-agents";
 const OUT = new URL("../content/pending.json", import.meta.url);

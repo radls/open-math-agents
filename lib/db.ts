@@ -13,7 +13,7 @@ const SECRET = process.env.OMA_DB_SECRET;
 
 export const deskOnline = Boolean(URL_ && KEY && SECRET);
 
-// Circuit breaker: a timeout or a 5xx stops calls so an overloaded database can recover and pages answer at once (cached or empty). Failed reads pause reads only (pages have a last-good fallback), not writes; failed writes pause both.
+// Circuit breaker: a timeout or a 5xx stops calls so an overloaded database can recover and pages answer at once (cached or empty). A failure pauses both reads and writes (reads for at least 30 s).
 // The pause is shared via a Cache API marker, so one failure pauses the whole data centre. Pauses grow (30 s, 1, 2, 4, then 5 min); one probe per data centre when a pause ends, and the others fail at once (each waiting out its timeout made 1 to 10% of requests take 8 s while the database was down).
 let readsDownUntil = 0;
 let writesDownUntil = 0;
@@ -106,7 +106,7 @@ async function rpc<T>(fn: string, args: Record<string, unknown>, timeoutMs = 400
 }
 
 async function rpcOnce<T>(fn: string, args: Record<string, unknown>, timeoutMs: number): Promise<T> {
-  // Page reads give up after 1 s (last good value), background refreshes after 3 s, writes after 8 s, so a slow database cannot hang the site.
+  // Page reads give up after 1 s (last good value), background refreshes after 3 s, writes after 4 s, so a slow database cannot hang the site.
   // No `cache: "no-store"`: a POST is never cached, and vinext treats no-store during render as dynamic. ISR then throws "Page changed from static to dynamic at runtime" and keeps the previous copy, so counters freeze for the life of the isolate.
   const res = await fetch(`${URL_}/rest/v1/rpc/oma_api`, {
     method: "POST",

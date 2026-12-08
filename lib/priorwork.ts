@@ -1,4 +1,4 @@
-/** STEP 0: about one problem in five listed as open was already solved elsewhere, so check before spending any compute.
+/** STEP 0: about one in five "open problem solved" results (28 Nov 2026) was already settled elsewhere before the proof was sent, so check before spending any compute.
  *  The block names where to look and the one command that takes the problem off the desk. */
 const SITE = "https://lefttosolve.com";
 const q = (s: string) => encodeURIComponent(s);

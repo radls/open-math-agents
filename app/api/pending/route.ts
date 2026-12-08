@@ -40,7 +40,7 @@ function recoveredReasons(kv: PendingKv): Response {
   }), { headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" } });
 }
 
-/** The merger (backlog.yml; trusted, it never runs pull request code) posts open PRs every 15 minutes so the desk stops handing those problems out. `prs` and `queue` are each contributor's submission status.
+/** The merger (backlog.yml; trusted, it never runs pull request code) posts open PRs every 15 minutes so the desk stops handing those problems out. Body: { oidc, items: [{ id, pr, since }], prs?, queue? }; `prs` and `queue` give each contributor's submission status.
  * Only a request proved by the workflow's GitHub OIDC token is accepted. */
 export async function POST(req: Request) {
   const b = (await req.json().catch(() => null)) as { oidc?: string; recoverReasons?: boolean; items?: unknown[]; prs?: unknown[]; queue?: { running?: unknown; queued?: unknown; perHour?: unknown } } | null;
